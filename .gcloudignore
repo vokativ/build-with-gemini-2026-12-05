@@ -1,0 +1,8 @@
+# Exclude git metadata and local secrets from Cloud Run / Cloud Build source uploads
+.git/
+.gitignore
+.env
+.env.*
+
+# Include patterns from .gitignore
+#!include:.gitignore
