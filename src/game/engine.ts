@@ -1,0 +1,2110 @@
+// Genie Grimoire — Main 60fps HTML5 2D Canvas GameEngine
+// Owns simulation, physics, input, Zone 1 Hook/Tutorial, Zone 2 Familiar Dojo,
+// Zone 3 Courtyard Waves, Zone 4 Hallucination Hydra, Generous Dynamic Bullet Time,
+// Live Rune Lock Juice, Japanese Arcade Splashes, and throttled (~10Hz) HudSnapshot emission.
+
+import {
+  HABIT_KEYS,
+  IMPACT_MULTIPLIERS,
+  MANA_RULES,
+  PRESET_FAMILIAR_CONFIGS,
+  SLOW_MO_SCALES,
+  XP_REWARDS,
+} from '../../shared/constants.js';
+import { detectDojoFamiliarCoaching } from '../../shared/promptEvaluator.js';
+import type {
+  CastResponse,
+  EncounterContext,
+  FamiliarEvalResponse,
+  FamiliarId,
+  FamiliarSwarmConfig,
+  HabitKey,
+  SpellOutcome,
+} from '../../shared/types.ts';
+import { HallucinationHydra } from './bossHydra.ts';
+import { EffectsManager } from './effects.ts';
+import { FamiliarSystem } from './familiars.ts';
+import { PALETTE, type HabitRuneKey } from './palette.ts';
+import { SoundEffects } from './sfx.ts';
+import {
+  drawArchmage,
+  drawDojoLauncher,
+  drawFamiliar,
+  drawFracturedSpark,
+  drawHydra,
+  drawImp,
+  drawTrainingDummy,
+  drawWizard,
+  type WizardRenderState,
+} from './sprites.ts';
+import type {
+  CaptionMessage,
+  ClassroomSettings,
+  EnemyEntity,
+  GameEngineCallbacks,
+  HabitMasteryStats,
+  HazardProjectile,
+  HudSnapshot,
+  IGameEngine,
+  InteractPrompt,
+  TutorialHint,
+  VictorySummary,
+  ZoneId,
+} from './types.ts';
+import {
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+  ZONE_LAYOUTS,
+  renderWorld,
+  resolveWorldCollisions,
+} from './world.ts';
+
+const LEVEL_THRESHOLDS = [
+  { level: 1, xp: 0, title: 'Apprentice' },
+  { level: 2, xp: 100, title: 'Rune Weaver' },
+  { level: 3, xp: 250, title: 'Swarm Keeper' },
+  { level: 4, xp: 450, title: 'Grand Promptmancer' },
+];
+
+export class GameEngine implements IGameEngine {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private callbacks: GameEngineCallbacks;
+
+  private rafId: number | null = null;
+  private lastFrameTs = 0;
+  private elapsedTime = 0;
+  private hudEmitAccum = 0;
+
+  // Subsystems
+  private effects = new EffectsManager();
+  private sfx = new SoundEffects();
+  private familiars: FamiliarSystem;
+  private hydra = new HallucinationHydra();
+
+  // Settings & modal state
+  private settings: ClassroomSettings = {
+    classroomSilentMode: false,
+    reducedMotion: false,
+    muted: false,
+    musicEnabled: true,
+    voiceCoachEnabled: true,
+    captionsAlwaysOn: true,
+  };
+  private shrineOpen = false;
+  private paused = false;
+  private victoryOpen = false;
+  private victorySummary: VictorySummary | null = null;
+  private sandboxMode = false;
+
+  // Zone & wave progression
+  private zoneId: ZoneId = 1;
+  private tutorialStep = 0; // 0: Hook Ring, 1: Strike Spark, 2: Goal+Context, 3: Vague Miscast, 4: Guardrail, 5: Shadow Check, 6: Done
+  private storyIntroSeen = false;
+  private sparkShattered = false;
+  private holoTwinAlive = false;
+  private zone1ArchUnlocked = false;
+  private dojoTrained: Record<FamiliarId, boolean> = {
+    scout_sprite: false,
+    ward_golem: false,
+    critic_wisp: false,
+  };
+  private dojoBubbleTimer = 1.6;
+  private dojoHoloRespawnTimer = 0;
+  private zone2ArchUnlocked = false;
+  private zone3Wave = 0; // 0 = not started, 1 = Wave 1, 2 = Wave 2, 3 = Cleared
+  private zone3ArchUnlocked = false;
+  private dummyHitWobble = 0;
+
+  // Player state
+  private player: WizardRenderState = {
+    x: 250,
+    y: 380,
+    vx: 0,
+    vy: 0,
+    facingX: 1,
+    facingY: 0,
+    arcaneFocus: false,
+    activeRune: 'goal',
+    invulnTimer: 0,
+    wandWobbleTimer: 0,
+    hopTimer: 0,
+    scarfTrail: [
+      { x: 242, y: 382 },
+      { x: 234, y: 384 },
+    ],
+    dizzyTimer: 0,
+    focusBudgetPct: 1,
+  };
+  private hopCooldown = 0;
+  private hopDirX = 1;
+  private hopDirY = 0;
+
+  // RPG stats
+  private resolve = 5;
+  private readonly maxResolve = 5;
+  private mana = 100;
+  private readonly maxMana = MANA_RULES.MAX_MANA;
+  private xp = 0;
+  private comboStreak = 0;
+  private focusBudget = SLOW_MO_SCALES.COMBAT_FOCUS_BUDGET_SEC;
+  private focusActivityAge = 99;
+  private prevLitHabits = new Set<HabitKey>();
+  private timeScale = 1;
+
+  // Entities
+  private enemies: EnemyEntity[] = [];
+  private hazards: HazardProjectile[] = [];
+
+  // Feedback & telemetry
+  private captionSeq = 0;
+  private caption: CaptionMessage | null = null;
+  private lastCastOutcome: SpellOutcome | null = null;
+  private lastMissingHabits: HabitKey[] = [];
+  private totalCasts = 0;
+  private criticalCasts = 0;
+  private solidCasts = 0;
+  private miscasts = 0;
+  private tamedImps = 0;
+  private habitMastery: HabitMasteryStats = this.createEmptyMastery();
+
+  // Keyboard & gesture state
+  private keys = new Set<string>();
+  private boundKeyDown: (e: KeyboardEvent) => void;
+  private boundKeyUp: (e: KeyboardEvent) => void;
+  private boundPointerDown: () => void;
+  private boundBlur: () => void;
+
+  constructor(canvas: HTMLCanvasElement, callbacks: GameEngineCallbacks) {
+    this.canvas = canvas;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Could not initialize 2D Canvas context');
+    }
+    this.ctx = ctx;
+    this.callbacks = callbacks;
+
+    // Ensure logical resolution
+    this.canvas.width = WORLD_WIDTH;
+    this.canvas.height = WORLD_HEIGHT;
+
+    const z1 = ZONE_LAYOUTS[1];
+    this.player.x = z1.spawn.x;
+    this.player.y = z1.spawn.y;
+    this.familiars = new FamiliarSystem(this.player.x, this.player.y);
+
+    this.boundKeyDown = this.handleKeyDown.bind(this);
+    this.boundKeyUp = this.handleKeyUp.bind(this);
+    this.boundPointerDown = () => {
+      this.sfx.unlockFromGesture();
+      this.sfx.setMusicZone(this.zoneId, this.player.arcaneFocus);
+    };
+    this.boundBlur = () => this.keys.clear();
+
+    this.pushCaption(
+      'Archmage',
+      'Welcome, Apprentice! Use WASD or Arrow Keys to step into the glowing Astral Ring.',
+      'info'
+    );
+  }
+
+  private createEmptyMastery(): HabitMasteryStats {
+    return {
+      clear_goal: { count: 0, totalScore: 0, avgScore: 0 },
+      context_pointing: { count: 0, totalScore: 0, avgScore: 0 },
+      constraints_guardrails: { count: 0, totalScore: 0, avgScore: 0 },
+      verification: { count: 0, totalScore: 0, avgScore: 0 },
+    };
+  }
+
+  start(): void {
+    if (this.rafId !== null) return;
+    window.addEventListener('keydown', this.boundKeyDown);
+    window.addEventListener('keyup', this.boundKeyUp);
+    window.addEventListener('pointerdown', this.boundPointerDown);
+    window.addEventListener('blur', this.boundBlur);
+    this.lastFrameTs = performance.now();
+    this.emitHudSnapshot();
+    const tick = (now: number) => {
+      const realDt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTs) / 1000));
+      this.lastFrameTs = now;
+      this.update(realDt);
+      this.render();
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  destroy(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    window.removeEventListener('keydown', this.boundKeyDown);
+    window.removeEventListener('keyup', this.boundKeyUp);
+    window.removeEventListener('pointerdown', this.boundPointerDown);
+    window.removeEventListener('blur', this.boundBlur);
+    this.sfx.destroy();
+  }
+
+  setClassroomSettings(settings: Partial<ClassroomSettings>): void {
+    this.settings = { ...this.settings, ...settings };
+    this.effects.setReducedMotion(this.settings.reducedMotion);
+    this.sfx.setMuted(this.settings.muted);
+    this.sfx.setMusicEnabled(this.settings.musicEnabled);
+    this.sfx.setVoiceCoachOptions(
+      this.settings.voiceCoachEnabled,
+      this.settings.classroomSilentMode
+    );
+    this.emitHudSnapshot();
+  }
+
+  setShrineOpen(open: boolean): void {
+    this.shrineOpen = open;
+    if (open) {
+      this.keys.clear();
+      this.sfx.playShrine();
+      // Entering Shrine unlocks all 3 Familiars so player can configure them
+      this.familiars.unlockAll();
+      this.resolve = this.maxResolve;
+    }
+    this.emitHudSnapshot();
+  }
+
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) this.keys.clear();
+    this.emitHudSnapshot();
+  }
+
+  notifyFocusActivity(): void {
+    this.focusActivityAge = 0;
+  }
+
+  playMicReadyCue(): void {
+    this.sfx.unlockFromGesture();
+    this.sfx.playMicReady();
+  }
+
+  cancelVoiceCoach(): void {
+    this.sfx.cancelVoiceCoach();
+  }
+
+  speakArchmageLine(text: string): void {
+    this.sfx.unlockFromGesture();
+    this.sfx.speakHint(text, true);
+  }
+
+  completeStoryIntro(): void {
+    this.storyIntroSeen = true;
+    this.sparkShattered = true;
+    if (this.zoneId === 1 && this.tutorialStep < 2) {
+      this.tutorialStep = 2;
+      this.pushCaption(
+        'Archmage',
+        "Goal + Context! Cast a frost bolt at the Training Dummy's glowing bullseye.",
+        'info'
+      );
+      this.sfx.speakHint("Cast a frost bolt at the dummy's glowing bullseye!");
+    }
+    this.emitHudSnapshot();
+  }
+
+  triggerHookSparkStrike(): void {
+    if (this.zoneId !== 1 || this.sparkShattered || this.tutorialStep > 1) return;
+    const layout = ZONE_LAYOUTS[1];
+    const spark = layout.sparkPos ?? { x: 640, y: 355 };
+    this.sparkShattered = true;
+    this.sfx.unlockFromGesture();
+    this.sfx.playCrit();
+    this.effects.spawnCritBurst(spark.x, spark.y, this.player.x, this.player.y - 8);
+    this.effects.spawnArcadeSplash(
+      '⚡ SPARK SEALED!',
+      'The Grimoire Awakens!',
+      PALETTE.feedbackCrit,
+      PALETTE.runeContext
+    );
+    this.xp += 25;
+
+    if (!this.storyIntroSeen) {
+      this.pushCaption(
+        'Archmage',
+        'Fractured Spark sealed! Warm up your mic and begin the Apprentice Trial!',
+        'crit'
+      );
+      this.callbacks.onTriggerStoryIntro?.();
+    } else {
+      this.tutorialStep = 2;
+      this.pushCaption(
+        'Archmage',
+        "Spark sealed! Now cast a frost bolt at the dummy's glowing bullseye!",
+        'crit'
+      );
+    }
+    this.emitHudSnapshot();
+  }
+
+  setArcaneFocus(active: boolean, activeHabits?: HabitKey[]): void {
+    if (active && !this.player.arcaneFocus) {
+      this.focusActivityAge = 0;
+    }
+    this.player.arcaneFocus = active;
+    this.sfx.setMusicZone(this.zoneId, active);
+
+    if (!active) {
+      this.prevLitHabits.clear();
+      this.player.activeRune = 'goal';
+    } else if (activeHabits && activeHabits.length > 0) {
+      const runeMeta: Record<HabitKey, { idx: 0 | 1 | 2 | 3; label: string; color: string }> = {
+        clear_goal: { idx: 0, label: '◆ GOAL!', color: PALETTE.runeGoalGlow },
+        context_pointing: { idx: 1, label: '● CONTEXT!', color: PALETTE.runeContextGlow },
+        constraints_guardrails: { idx: 2, label: '⬡ RULE!', color: PALETTE.runeConstraintsGlow },
+        verification: { idx: 3, label: '▲ CHECK!', color: PALETTE.runeVerificationGlow },
+      };
+
+      let stackOffset = 0;
+      for (const h of activeHabits) {
+        if (!this.prevLitHabits.has(h)) {
+          const meta = runeMeta[h];
+          this.sfx.playRuneLock(meta.idx);
+          this.effects.spawnCallout(
+            this.player.x,
+            this.player.y - 46 - stackOffset * 18,
+            meta.label,
+            meta.color,
+            0.94
+          );
+          stackOffset += 1;
+        }
+      }
+      this.prevLitHabits = new Set(activeHabits);
+      const last = activeHabits[activeHabits.length - 1];
+      this.player.activeRune = this.habitToRune(last);
+    }
+    this.emitHudSnapshot();
+  }
+
+  private habitToRune(habit: HabitKey): HabitRuneKey {
+    if (habit === 'context_pointing') return 'context';
+    if (habit === 'constraints_guardrails') return 'constraints';
+    if (habit === 'verification') return 'verification';
+    return 'goal';
+  }
+
+  private isAllDojoTrained(): boolean {
+    return (
+      this.dojoTrained.scout_sprite &&
+      this.dojoTrained.ward_golem &&
+      this.dojoTrained.critic_wisp
+    );
+  }
+
+  private checkDojoAllTrained(announceSplash = true): void {
+    if (!this.isAllDojoTrained()) return;
+    if (this.zone2ArchUnlocked) return;
+
+    // Ensure Swarm Sync is enabled when all 3 are trained
+    if (!this.familiars.config.swarm.sharedBlackboard || !this.familiars.config.swarm.preventDuplicateTargets) {
+      const nextCfg = structuredClone(this.familiars.config);
+      nextCfg.swarm.sharedBlackboard = true;
+      nextCfg.swarm.preventDuplicateTargets = true;
+      this.familiars.updateConfig(nextCfg);
+    }
+
+    this.zone2ArchUnlocked = true;
+    this.xp += 60;
+    this.sfx.playShrine();
+    if (announceSplash) {
+      this.effects.spawnArcadeSplash(
+        '⚡ SWARM SYNC READY!',
+        'Zone 3 Moonlit Courtyard Unlocked!',
+        PALETTE.feedbackCrit,
+        PALETTE.runeVerification
+      );
+    }
+    this.pushCaption(
+      'Archmage',
+      'All 3 Helpers awakened and synced! Head east through the archway to the Moonlit Courtyard!',
+      'swarm'
+    );
+    this.sfx.speakHint('Swarm Sync ready! Head east to the Moonlit Courtyard!', true);
+  }
+
+  private trainDojoFamiliar(id: FamiliarId): void {
+    const wasAlreadyTrained = this.dojoTrained[id];
+    const wasAllTrained = this.isAllDojoTrained();
+
+    this.familiars.trainSingleFamiliar(id);
+    this.dojoTrained[id] = true;
+    this.sfx.playHelperTrained();
+
+    const splashMap: Record<FamiliarId, { title: string; sub: string; color: string }> = {
+      scout_sprite: {
+        title: '● SCOUT AWAKENED!',
+        sub: 'Marks real targets & weak spots!',
+        color: PALETTE.runeContext,
+      },
+      ward_golem: {
+        title: '⬡ WARD AWAKENED!',
+        sub: 'Shields incoming orbs & breath!',
+        color: PALETTE.runeConstraints,
+      },
+      critic_wisp: {
+        title: '▲ CRITIC AWAKENED!',
+        sub: 'Fact-checks shadows & pops mirages!',
+        color: PALETTE.runeVerification,
+      },
+    };
+    const meta = splashMap[id];
+    const famRt = this.familiars.runtimes[id];
+    this.effects.spawnCritBurst(famRt.x, famRt.y, this.player.x, this.player.y - 8);
+    this.effects.spawnArcadeSplash(meta.title, meta.sub, meta.color, PALETTE.runeGoal);
+
+    if (!wasAlreadyTrained) {
+      this.xp += 35;
+    }
+
+    if (!wasAllTrained && this.isAllDojoTrained()) {
+      this.checkDojoAllTrained(true);
+    } else {
+      const remaining = (['scout_sprite', 'ward_golem', 'critic_wisp'] as FamiliarId[]).filter(
+        (fid) => !this.dojoTrained[fid]
+      );
+      const nextName =
+        remaining[0] === 'scout_sprite'
+          ? 'Scout'
+          : remaining[0] === 'ward_golem'
+            ? 'Ward'
+            : remaining[0] === 'critic_wisp'
+              ? 'Critic'
+              : null;
+      this.pushCaption(
+        id === 'scout_sprite' ? 'Scout' : id === 'ward_golem' ? 'Ward' : 'Critic',
+        nextName
+          ? `${meta.sub} Now coach ${nextName} — or open the Shrine!`
+          : 'All helpers trained and synced!',
+        'swarm'
+      );
+    }
+  }
+
+  private spawnDojoProps(): void {
+    const layout = ZONE_LAYOUTS[2];
+    const stations = layout.dojoStations;
+    if (!stations) return;
+
+    this.enemies = [];
+    this.hazards = [];
+    this.dojoBubbleTimer = 1.4;
+    this.dojoHoloRespawnTimer = 0;
+
+    // Station 1: Scout Target Dummy (markable, non-lethal dojo prop)
+    this.enemies.push({
+      id: 'dojo-scout-dummy',
+      x: stations.scoutDummy.x,
+      y: stations.scoutDummy.y,
+      vx: 0,
+      vy: 0,
+      r: 20,
+      hp: 9999,
+      maxHp: 9999,
+      isMirage: false,
+      verified: true,
+      weakSpotMarked: false,
+      weakSpotTimer: 0,
+      hitFlash: 0,
+      poofTimer: 0,
+      attackCooldown: 999,
+      phase: 0,
+      calloutTimer: 0,
+      isDojoProp: true,
+    });
+
+    // Station 3: Critic Shadowless Holo-Imp
+    this.spawnDojoHoloImp();
+  }
+
+  private spawnDojoHoloImp(): void {
+    const stations = ZONE_LAYOUTS[2].dojoStations;
+    if (!stations) return;
+    this.enemies.push({
+      id: `dojo-holo-${Date.now()}`,
+      x: stations.criticPedestal.x,
+      y: stations.criticPedestal.y - 12,
+      vx: 0,
+      vy: 0,
+      r: 16,
+      hp: 1,
+      maxHp: 1,
+      isMirage: true,
+      verified: false,
+      weakSpotMarked: false,
+      weakSpotTimer: 0,
+      hitFlash: 0,
+      poofTimer: 0,
+      attackCooldown: 999,
+      phase: Math.random() * Math.PI * 2,
+      callout: 'Totally real!',
+      calloutTimer: 2.8,
+      isDojoProp: true,
+    });
+  }
+
+  updateFamiliarConfig(
+    config: FamiliarSwarmConfig,
+    evalResponse?: FamiliarEvalResponse | null
+  ): void {
+    this.familiars.updateConfig(config, evalResponse);
+
+    // Applying tuned rules from the Shrine marks qualifying Familiars as trained in Dojo
+    const wasAllTrained = this.isAllDojoTrained();
+    for (const id of ['scout_sprite', 'ward_golem', 'critic_wisp'] as FamiliarId[]) {
+      const score = this.familiars.runtimes[id].evalScore?.overall ?? 0;
+      if (score >= 0.7) {
+        this.dojoTrained[id] = true;
+      }
+    }
+    if (!wasAllTrained && this.isAllDojoTrained()) {
+      this.checkDojoAllTrained(this.zoneId === 2);
+    }
+
+    if (evalResponse?.coachTip) {
+      this.pushCaption(
+        'Grimoire',
+        evalResponse.coachTip,
+        evalResponse.swarmResonanceReady ? 'swarm' : 'info'
+      );
+    }
+    this.emitHudSnapshot();
+  }
+
+  getFamiliarConfig(): FamiliarSwarmConfig {
+    return this.familiars.config;
+  }
+
+  pingFamiliar(index: 1 | 2 | 3): void {
+    const name = this.familiars.pingFamiliar(index, this.effects);
+    if (name) {
+      this.sfx.playShrine();
+      this.pushCaption('Grimoire', `${name} pinged and ready!`, 'info');
+      this.emitHudSnapshot();
+    }
+  }
+
+  jumpToZone(zoneId: ZoneId): void {
+    this.zoneId = zoneId;
+    const layout = ZONE_LAYOUTS[zoneId];
+    this.player.x = layout.spawn.x;
+    this.player.y = layout.spawn.y;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.scarfTrail = [
+      { x: this.player.x - 8, y: this.player.y + 2 },
+      { x: this.player.x - 16, y: this.player.y + 4 },
+    ];
+    this.enemies = [];
+    this.hazards = [];
+    this.resolve = this.maxResolve;
+    this.mana = this.maxMana;
+    this.victoryOpen = false;
+    this.sfx.setMusicZone(zoneId, this.player.arcaneFocus);
+
+    if (zoneId === 1) {
+      this.tutorialStep = this.sandboxMode ? 6 : 0;
+      this.sparkShattered = this.sandboxMode;
+      this.holoTwinAlive = false;
+      this.pushCaption(
+        'Archmage',
+        this.sandboxMode
+          ? 'Sandbox Observatory! Practice any spell on the Training Dummy.'
+          : 'Welcome to the Observatory! Step into the glowing Astral Ring to begin.',
+        'info'
+      );
+    } else if (zoneId === 2) {
+      this.familiars.unlockAll();
+      this.zone1ArchUnlocked = true;
+      if (!this.isAllDojoTrained()) {
+        // Start untrained Dojo helpers in playful chaos so coaching them feels magical!
+        this.familiars.updateConfig(
+          structuredClone(PRESET_FAMILIAR_CONFIGS.chaos_demo) as FamiliarSwarmConfig
+        );
+        for (const id of ['scout_sprite', 'ward_golem', 'critic_wisp'] as FamiliarId[]) {
+          if (this.dojoTrained[id]) {
+            this.familiars.trainSingleFamiliar(id);
+          }
+        }
+      }
+      this.spawnDojoProps();
+      this.pushCaption(
+        'Archmage',
+        this.isAllDojoTrained()
+          ? 'Familiar Dojo: All 3 helpers synced! Head east to the Moonlit Courtyard.'
+          : 'Zone 2 Dojo: Your 3 helpers are goofing off! Coach Scout, Ward, and Critic by voice/text or at the Shrine!',
+        'swarm'
+      );
+      if (!this.isAllDojoTrained()) {
+        this.sfx.speakHint('Welcome to the Familiar Dojo! Coach Scout, Ward, and Critic to awaken Swarm Sync!');
+      }
+    } else if (zoneId === 3) {
+      this.familiars.unlockAll();
+      this.zone1ArchUnlocked = true;
+      this.zone2ArchUnlocked = true;
+      this.zone3Wave = 1;
+      this.spawnZone3Wave(1);
+      this.pushCaption(
+        'Archmage',
+        'Zone 3 Courtyard: Press E at the Summoning Shrine anytime, or clear Wave 1!',
+        'info'
+      );
+    } else if (zoneId === 4) {
+      this.familiars.unlockAll();
+      this.zone1ArchUnlocked = true;
+      this.zone2ArchUnlocked = true;
+      this.zone3ArchUnlocked = true;
+      this.hydra.reset();
+      this.pushCaption(
+        'Archmage',
+        'Zone 4 Boss: The Hallucination Hydra! Let Scout spot the shadow, Critic pop mirages, and Ward block its breath!',
+        'swarm'
+      );
+      this.sfx.speakHint('The Hallucination Hydra! Watch for the real head shadow and let your Swarm chain together!');
+    }
+
+    this.familiars.resetPositions(this.player.x, this.player.y);
+    this.sfx.playShrine();
+    this.emitHudSnapshot();
+  }
+
+  resetGame(sandbox = false): void {
+    this.sandboxMode = sandbox;
+    this.victoryOpen = false;
+    this.victorySummary = null;
+    this.resolve = this.maxResolve;
+    this.mana = this.maxMana;
+    this.xp = sandbox ? 450 : 0;
+    this.comboStreak = 0;
+    this.totalCasts = 0;
+    this.criticalCasts = 0;
+    this.solidCasts = 0;
+    this.miscasts = 0;
+    this.tamedImps = 0;
+    this.habitMastery = this.createEmptyMastery();
+    this.lastCastOutcome = null;
+    this.lastMissingHabits = [];
+    this.storyIntroSeen = sandbox;
+    this.sparkShattered = sandbox;
+    this.holoTwinAlive = false;
+    this.zone1ArchUnlocked = sandbox;
+    this.dojoTrained = {
+      scout_sprite: sandbox,
+      ward_golem: sandbox,
+      critic_wisp: sandbox,
+    };
+    this.zone2ArchUnlocked = sandbox;
+    this.zone3Wave = 0;
+    this.zone3ArchUnlocked = sandbox;
+    this.tutorialStep = sandbox ? 6 : 0;
+    this.focusBudget = SLOW_MO_SCALES.COMBAT_FOCUS_BUDGET_SEC;
+    this.focusActivityAge = 99;
+    this.prevLitHabits.clear();
+    this.familiars = new FamiliarSystem(ZONE_LAYOUTS[1].spawn.x, ZONE_LAYOUTS[1].spawn.y);
+    if (sandbox) {
+      this.familiars.unlockAll();
+    }
+    this.hydra.reset();
+    this.jumpToZone(sandbox ? 3 : 1);
+  }
+
+  triggerInteract(): void {
+    const prompt = this.computeInteractPrompt();
+    if (!prompt) {
+      // Allow pressing E anywhere in Zone 1 step 1 to strike the Fractured Spark
+      if (this.zoneId === 1 && this.tutorialStep === 1 && !this.sparkShattered) {
+        this.triggerHookSparkStrike();
+      }
+      return;
+    }
+
+    if (prompt.kind === 'spark') {
+      this.triggerHookSparkStrike();
+    } else if (prompt.kind === 'pedestal') {
+      this.familiars.unlockFamiliar('scout_sprite');
+      this.xp += 25;
+      this.sfx.playShrine();
+      this.effects.spawnConfettiPoof(this.player.x + 25, this.player.y - 15, 14);
+      this.effects.spawnCallout(this.player.x, this.player.y - 45, 'Scout Sprite Summoned!', PALETTE.runeContextGlow, 1.05);
+      this.emitHudSnapshot();
+    } else if (prompt.kind === 'shrine') {
+      this.setShrineOpen(true);
+      this.callbacks.onOpenShrine?.();
+    } else if (prompt.kind === 'archway_next') {
+      const next = ZONE_LAYOUTS[this.zoneId].archwayNext;
+      if (next) this.jumpToZone(next.targetZone);
+    } else if (prompt.kind === 'archway_prev') {
+      const prev = ZONE_LAYOUTS[this.zoneId].archwayPrev;
+      if (prev) this.jumpToZone(prev.targetZone);
+    } else if (prompt.kind === 'archmage') {
+      this.pushCaption('Archmage', this.getTutorialHint().instruction || 'Master all 4 AI Clarity Runes!', 'info');
+      this.emitHudSnapshot();
+    }
+  }
+
+  /**
+   * Apply evaluated spell cast from /api/cast (Gemini Decisions API or local Simulator)
+   */
+  applyCastResult(result: CastResponse, transcript: string): void {
+    this.player.arcaneFocus = false;
+    this.prevLitHabits.clear();
+    this.sfx.setMusicZone(this.zoneId, false);
+    this.totalCasts += 1;
+    this.lastCastOutcome = result.outcome;
+
+    // Zone 1 Step 1 Playable Hook: casting any spell seals the Fractured Spark!
+    if (this.zoneId === 1 && this.tutorialStep <= 1 && !this.sparkShattered) {
+      this.triggerHookSparkStrike();
+      return;
+    }
+
+    // Record 4-Habit Mastery stats & detect missing habits for Rune pill shake
+    const missing: HabitKey[] = [];
+    let passedCount = 0;
+    for (const key of HABIT_KEYS as HabitKey[]) {
+      const score = result.habits[key];
+      if (!score) continue;
+      const entry = this.habitMastery[key];
+      entry.count += 1;
+      entry.totalScore += score.probability;
+      entry.avgScore = entry.totalScore / entry.count;
+      if (score.passed) {
+        passedCount += 1;
+      } else {
+        missing.push(key);
+      }
+    }
+    this.lastMissingHabits = result.outcome === 'miscast' ? missing : [];
+
+    // Mana & XP
+    this.mana = Math.max(0, Math.min(this.maxMana, this.mana + result.manaDelta));
+    this.xp += result.xpReward;
+
+    if (result.wordyDrain) {
+      this.effects.spawnCallout(this.player.x, this.player.y - 54, 'Wordy Drain (-8 MP)', PALETTE.feedbackMiscast, 0.85);
+    }
+
+    // Trigger familiar boosts/misfires
+    this.familiars.applySpellTriggers(result.familiarTriggers, this.effects);
+
+    // Zone 2 Dojo: allow direct Familiar coaching prompts even if overall combat rubric was strict
+    if (this.zoneId === 2) {
+      const coaching = detectDojoFamiliarCoaching(transcript);
+      if (coaching.hasCoachingIntent && coaching.familiarId) {
+        this.comboStreak += 1;
+        this.solidCasts += 1;
+        this.trainDojoFamiliar(coaching.familiarId as FamiliarId);
+        this.emitHudSnapshot();
+        return;
+      }
+    }
+
+    // Handle Miscast (< 0.55)
+    if (result.outcome === 'miscast') {
+      this.miscasts += 1;
+      this.comboStreak = 0;
+      this.player.wandWobbleTimer = 0.65;
+      this.sfx.playMiscast();
+      this.effects.spawnMiscastPuff(this.player.x + this.player.facingX * 26, this.player.y - 6);
+      this.effects.spawnCallout(this.player.x, this.player.y - 40, 'Miscast! +5 XP', PALETTE.feedbackMiscast, 1.0);
+
+      // Spawn goofy Glitch-Wraith / Ambiguity Imp (capped at 2 miscast imps; skip in Zone 2 Dojo)
+      const currentMiscastImps = this.enemies.filter((e) => e.fromMiscast && e.hp > 0).length;
+      if (this.zoneId !== 2 && result.spawnHallucinationImp && currentMiscastImps < 2) {
+        const spawnX = Math.min(ZONE_LAYOUTS[this.zoneId].bounds.right - 60, this.player.x + 120);
+        const spawnY = this.player.y + (Math.random() - 0.5) * 60;
+        this.spawnImp(spawnX, spawnY, false, true, 'Ooh, a butterfly!');
+      }
+
+      // Zone 1 Tutorial Step 3 (Vague Miscast Demo) advances to Step 4 (Guardrail Fix)!
+      if (this.zoneId === 1 && this.tutorialStep === 3) {
+        this.tutorialStep = 4;
+        this.pushCaption(
+          'Archmage',
+          "Haha, too vague! Now banish the Glitch-Wraith with a Guardrail: 'frost only, no fire, 1 target!'",
+          'miscast'
+        );
+        this.sfx.speakHint('Now banish the Glitch-Wraith with a guardrail, like frost only, no fire!');
+      } else {
+        this.pushCaption('Archmage', result.coachTip, 'miscast');
+      }
+      this.emitHudSnapshot();
+      return;
+    }
+
+    // Solid (0.55-0.84) or Critical Clarity (>= 0.85)
+    const isCrit = result.outcome === 'critical';
+    if (isCrit) {
+      this.criticalCasts += 1;
+      this.comboStreak += 1;
+      this.sfx.playCrit();
+    } else {
+      this.solidCasts += 1;
+      this.comboStreak += 1;
+      this.sfx.playSolid();
+    }
+
+    // Japanese Arcade Splashes on 4/4 Clarity, Critical Cast, and Combo Milestones
+    if (this.zoneId !== 2) {
+      if (passedCount === 4) {
+        this.effects.spawnArcadeSplash(
+          '4/4 FULL CLARITY!!',
+          'All 4 AI Runes Locked!',
+          PALETTE.feedbackCrit,
+          PALETTE.runeVerification
+        );
+      } else if (isCrit) {
+        this.effects.spawnArcadeSplash(
+          'CRITICAL CAST!',
+          `+${result.xpReward} XP • Mana Refund!`,
+          PALETTE.feedbackCrit,
+          PALETTE.runeGoal
+        );
+      } else if (this.comboStreak >= 3 && (this.comboStreak === 3 || this.comboStreak % 2 === 1)) {
+        this.effects.spawnArcadeSplash(
+          `${this.comboStreak}x CLARITY CHAIN!`,
+          'Precision Streak!',
+          PALETTE.runeContext,
+          PALETTE.feedbackCrit
+        );
+      }
+    }
+
+    const mult = isCrit
+      ? this.familiars.blackboard.resonanceActive
+        ? IMPACT_MULTIPLIERS.CRITICAL_SWARM_RESONANCE
+        : IMPACT_MULTIPLIERS.CRITICAL
+      : IMPACT_MULTIPLIERS.SOLID;
+    const baseClarityPower = 48 * mult;
+
+    // Resolve spell against current zone target
+    if (this.zoneId === 1) {
+      this.resolveZone1Spell(isCrit, baseClarityPower, transcript, result);
+    } else if (this.zoneId === 2) {
+      this.resolveZone2DojoSpell(isCrit, transcript, result);
+    } else if (this.zoneId === 3) {
+      this.resolveZone3CourtyardSpell(isCrit, baseClarityPower, result);
+    } else {
+      this.resolveZone4HydraSpell(isCrit, baseClarityPower, transcript, result);
+    }
+
+    this.emitHudSnapshot();
+  }
+
+  private resolveZone1Spell(
+    isCrit: boolean,
+    power: number,
+    transcript: string,
+    result: CastResponse
+  ): void {
+    const layout = ZONE_LAYOUTS[1];
+
+    // Step 5 (Shadow Check): Shatter the Shadowless Holo-Twin Dummy!
+    if (this.tutorialStep === 5 && this.holoTwinAlive && layout.holoDummyPos) {
+      const hasVerify =
+        Boolean(result.habits.verification?.passed) ||
+        /\b(shadow|real|verify|check|fake|holo|mirage|decoy|illusion)\b/i.test(transcript);
+
+      const hx = layout.holoDummyPos.x;
+      const hy = layout.holoDummyPos.y - 16;
+
+      if (hasVerify) {
+        this.holoTwinAlive = false;
+        this.zone1ArchUnlocked = true;
+        this.tutorialStep = 6;
+        this.xp += 40;
+        this.sfx.playHelperTrained();
+        this.effects.spawnCritBurst(hx, hy, this.player.x, this.player.y - 8);
+        this.effects.spawnConfettiPoof(hx, hy, 18);
+        this.effects.spawnArcadeSplash(
+          '▲ ILLUSION SHATTERED!',
+          'Zone 2 Familiar Dojo Unlocked!',
+          PALETTE.runeVerification,
+          PALETTE.runeGoal
+        );
+        this.pushCaption(
+          'Archmage',
+          'All 4 Runes mastered! Step through the glowing East Archway to the Familiar Dojo!',
+          'crit'
+        );
+        this.sfx.speakHint('Illusion shattered! Step east into the Familiar Dojo!', true);
+      } else {
+        this.sfx.playMirageSqueak();
+        this.effects.spawnConfettiPoof(hx, hy, 6);
+        this.effects.spawnCallout(hx, hy - 26, 'No Shadow! Verify It!', PALETTE.feedbackMiscast, 1.0);
+        this.pushCaption(
+          'Archmage',
+          "That Holo-Twin has no ground shadow! Add 'verify shadow' or 'check if real' to shatter it.",
+          'miscast'
+        );
+      }
+      return;
+    }
+
+    // Step 4 (Guardrail): If there's a tutorial Glitch-Wraith alive, target it first!
+    const imp = this.enemies.find((e) => e.hp > 0 && e.poofTimer <= 0);
+    if (imp) {
+      this.hitImpWithSpell(imp, isCrit, power + 30);
+      if (this.tutorialStep === 4) {
+        this.tutorialStep = 5;
+        this.holoTwinAlive = true;
+        if (layout.holoDummyPos) {
+          this.effects.spawnRipple(
+            layout.holoDummyPos.x,
+            layout.holoDummyPos.y,
+            64,
+            PALETTE.runeVerification,
+            0.45,
+            3
+          );
+        }
+        this.pushCaption(
+          'Archmage',
+          "Guardrail mastered! A Shadowless Holo-Twin appeared — cast with 'verify shadow' to shatter it!",
+          'crit'
+        );
+        this.sfx.speakHint('A shadowless decoy appeared! Verify its shadow to shatter it!');
+      } else {
+        this.pushCaption('Archmage', result.coachTip, isCrit ? 'crit' : 'solid');
+      }
+      return;
+    }
+
+    // Step 2 (Goal + Context) or Sandbox: Hit the Training Dummy
+    if (layout.dummyPos) {
+      const dx = layout.dummyPos.x;
+      const dy = layout.dummyPos.y - 16;
+      this.dummyHitWobble = 1.0;
+      if (isCrit) {
+        this.effects.spawnCritBurst(dx, dy, this.player.x, this.player.y - 8);
+        this.effects.spawnCallout(dx, dy - 38, '✨ Critical Clarity!', PALETTE.feedbackCrit, 1.15);
+      } else {
+        this.effects.spawnSolidSplash(dx, dy, this.player.x, this.player.y - 8);
+        this.effects.spawnCallout(dx, dy - 34, '✦ Solid Spell!', PALETTE.feedbackSolid, 1.0);
+      }
+
+      if (this.tutorialStep === 2) {
+        this.tutorialStep = 3;
+        this.pushCaption(
+          'Archmage',
+          "Great aim! Now try a lazy vague spell — just say 'Do something!' to see what happens.",
+          'solid'
+        );
+        this.sfx.speakHint('Nice hit! Now try saying something vague, like do something!');
+      } else {
+        this.pushCaption('Archmage', result.coachTip, isCrit ? 'crit' : 'solid');
+      }
+    }
+  }
+
+  private resolveZone2DojoSpell(isCrit: boolean, transcript: string, result: CastResponse): void {
+    const coaching = detectDojoFamiliarCoaching(transcript);
+    const untrained = (['scout_sprite', 'ward_golem', 'critic_wisp'] as FamiliarId[]).find(
+      (id) => !this.dojoTrained[id]
+    );
+
+    const targetFamiliar = (coaching.familiarId as FamiliarId | null) ?? untrained ?? null;
+    if (targetFamiliar && !this.dojoTrained[targetFamiliar]) {
+      this.trainDojoFamiliar(targetFamiliar);
+      return;
+    }
+
+    if (targetFamiliar) {
+      // Re-coaching an already trained familiar still celebrates it
+      this.trainDojoFamiliar(targetFamiliar);
+      return;
+    }
+
+    // All 3 already trained — fire celebratory burst on Dojo dummy
+    const stations = ZONE_LAYOUTS[2].dojoStations;
+    const tx = stations?.scoutDummy.x ?? this.player.x + 120;
+    const ty = stations?.scoutDummy.y ?? this.player.y;
+    if (isCrit) {
+      this.effects.spawnCritBurst(tx, ty, this.player.x, this.player.y - 8);
+    } else {
+      this.effects.spawnSolidSplash(tx, ty, this.player.x, this.player.y - 8);
+    }
+    this.pushCaption('Grimoire', result.coachTip, isCrit ? 'crit' : 'solid');
+  }
+
+  private resolveZone3CourtyardSpell(isCrit: boolean, power: number, result: CastResponse): void {
+    const alive = this.enemies.filter((e) => e.hp > 0 && e.poofTimer <= 0);
+    if (alive.length === 0) {
+      this.effects.spawnSolidSplash(
+        this.player.x + this.player.facingX * 140,
+        this.player.y + this.player.facingY * 140,
+        this.player.x,
+        this.player.y
+      );
+      this.pushCaption('Grimoire', result.coachTip, isCrit ? 'crit' : 'solid');
+      return;
+    }
+
+    const hasVerify = result.habits.verification?.passed;
+
+    // Prefer Scout-marked enemy, or verified real enemy if player used verification
+    const target =
+      alive.find((e) => e.weakSpotMarked && !e.isMirage) ??
+      (hasVerify ? alive.find((e) => !e.isMirage) : undefined) ??
+      alive.reduce((best, cur) => {
+        const dCur = Math.hypot(cur.x - this.player.x, cur.y - this.player.y);
+        const dBest = Math.hypot(best.x - this.player.x, best.y - this.player.y);
+        return dCur < dBest ? cur : best;
+      });
+
+    if (target.isMirage) {
+      if (hasVerify) {
+        // Verification spell pops Mirage Decoy cleanly!
+        this.popMirageEnemy(target);
+        this.pushCaption('Critic', 'Verified and poofed the shadowless Mirage Decoy!', 'crit');
+      } else {
+        this.sfx.playMirageSqueak();
+        this.effects.spawnConfettiPoof(target.x, target.y, 6);
+        this.effects.spawnCallout(target.x, target.y - 26, 'Squeak! Mirage!', PALETTE.feedbackMiscast, 1.0);
+        this.pushCaption(
+          'Archmage',
+          'That Imp had no floor shadow! Use a Verification spell or Critic Wisp to pop Mirages.',
+          'miscast'
+        );
+      }
+      return;
+    }
+
+    const weakSpotBonus = target.weakSpotMarked ? 1.35 : 1.0;
+    this.hitImpWithSpell(target, isCrit, power * weakSpotBonus);
+    this.pushCaption('Grimoire', result.coachTip, isCrit ? 'crit' : 'solid');
+  }
+
+  private resolveZone4HydraSpell(
+    isCrit: boolean,
+    power: number,
+    transcript: string,
+    result: CastResponse
+  ): void {
+    const realHead = this.hydra.getRealHead();
+    const hasVerify = Boolean(result.habits.verification?.passed);
+    const resonanceActive = this.familiars.blackboard.resonanceActive;
+
+    const outcome = this.hydra.applyPlayerCast(
+      power,
+      transcript,
+      hasVerify,
+      resonanceActive,
+      this.effects,
+      this.sfx
+    );
+
+    if (!outcome.hitReal) {
+      this.pushCaption(
+        'Archmage',
+        'A Mirage Head bounced your spell! Let Critic Wisp verify the Real Core or include a Verification check.',
+        'miscast'
+      );
+      return;
+    }
+
+    if (isCrit || outcome.swarmFinisher) {
+      this.effects.spawnCritBurst(realHead.x, realHead.y, this.player.x, this.player.y - 8);
+      this.effects.spawnCallout(
+        realHead.x,
+        realHead.y - 36,
+        outcome.swarmFinisher ? '✨ SWARM FINISHER!' : '✨ Critical Clarity!',
+        PALETTE.feedbackCrit,
+        1.15
+      );
+    } else {
+      this.effects.spawnSolidSplash(realHead.x, realHead.y, this.player.x, this.player.y - 8);
+      this.effects.spawnCallout(realHead.x, realHead.y - 32, '✦ Solid Spell!', PALETTE.feedbackSolid, 1.0);
+    }
+
+    if (outcome.swarmFinisher) {
+      this.mana = Math.min(this.maxMana, this.mana + Math.round(this.maxMana * 0.5));
+      this.xp += XP_REWARDS.SWARM_FINISHER;
+      this.familiars.blackboard.resonanceActive = false;
+      this.familiars.blackboard.resonanceTimer = 0;
+    }
+
+    if (outcome.tamedNow) {
+      this.xp = Math.max(this.xp + 120, 450);
+      this.pushCaption(
+        'Archmage',
+        'Incredible! The Hallucination Hydra is tamed and curled up sleeping on its star pillow!',
+        'crit'
+      );
+      this.triggerVictory();
+    } else {
+      this.pushCaption('Grimoire', result.coachTip, isCrit ? 'crit' : 'solid');
+    }
+  }
+
+  private hitImpWithSpell(imp: EnemyEntity, isCrit: boolean, power: number): void {
+    imp.hp -= power;
+    imp.hitFlash = 0.16;
+    if (isCrit) {
+      this.effects.spawnCritBurst(imp.x, imp.y, this.player.x, this.player.y - 8);
+      this.effects.spawnCallout(imp.x, imp.y - 30, '✨ Critical Clarity!', PALETTE.feedbackCrit, 1.1);
+    } else {
+      this.effects.spawnSolidSplash(imp.x, imp.y, this.player.x, this.player.y - 8);
+      this.effects.spawnCallout(imp.x, imp.y - 26, '✦ Solid Spell!', PALETTE.feedbackSolid, 1.0);
+    }
+    if (imp.hp <= 0) {
+      imp.poofTimer = 0.14;
+      this.tamedImps += 1;
+    }
+  }
+
+  private popMirageEnemy(enemy: EnemyEntity): void {
+    enemy.hp = 0;
+    enemy.poofTimer = 0.12;
+    this.effects.spawnConfettiPoof(enemy.x, enemy.y, 10);
+    this.effects.spawnCallout(enemy.x, enemy.y - 26, '✗ Mirage Poofed!', PALETTE.runeVerificationGlow, 0.95);
+  }
+
+  private spawnImp(x: number, y: number, isMirage: boolean, fromMiscast = false, callout?: string): void {
+    this.enemies.push({
+      id: `imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      r: 16,
+      hp: isMirage ? 1 : 65,
+      maxHp: isMirage ? 1 : 65,
+      isMirage,
+      verified: false,
+      weakSpotMarked: false,
+      weakSpotTimer: 0,
+      hitFlash: 0,
+      poofTimer: 0,
+      attackCooldown: 2.0 + Math.random() * 1.5,
+      phase: Math.random() * Math.PI * 2,
+      callout,
+      calloutTimer: callout ? 2.4 : 0,
+      fromMiscast,
+    });
+  }
+
+  private spawnZone3Wave(wave: 1 | 2): void {
+    this.enemies = [];
+    this.hazards = [];
+    if (wave === 1) {
+      // Wave 1: 4 Ambiguity Imps
+      const spots = [
+        { x: 840, y: 185 },
+        { x: 980, y: 280 },
+        { x: 960, y: 455 },
+        { x: 800, y: 525 },
+      ];
+      spots.forEach((s) => this.spawnImp(s.x, s.y, false));
+      this.pushCaption('Archmage', 'Wave 1: Clarify 4 Ambiguity Imps! Kite with WASD and Hop with Shift.', 'info');
+    } else {
+      // Wave 2: 3 Real Imps + 2 shadowless Mirage Decoys
+      this.spawnImp(860, 195, false);
+      this.spawnImp(980, 355, false);
+      this.spawnImp(860, 515, false);
+      this.spawnImp(750, 260, true, false, 'Totally real!');
+      this.spawnImp(750, 450, true, false, 'Pick me!');
+      this.pushCaption(
+        'Critic',
+        'Wave 2: Watch out for shadowless Mirage Decoys! Let Critic Wisp verify them first.',
+        'swarm'
+      );
+    }
+  }
+
+  private triggerVictory(): void {
+    const avgAll =
+      (HABIT_KEYS as HabitKey[]).reduce((acc, k) => acc + this.habitMastery[k].avgScore, 0) / 4;
+    const rank =
+      avgAll >= 0.8
+        ? 'Grand Promptmancer (S)'
+        : avgAll >= 0.65
+          ? 'Master Rune Weaver (A)'
+          : 'Rising Swarm Keeper (B)';
+
+    this.victorySummary = {
+      rank,
+      totalXp: this.xp,
+      totalCasts: this.totalCasts,
+      criticalCasts: this.criticalCasts,
+      solidCasts: this.solidCasts,
+      miscasts: this.miscasts,
+      tamedImps: this.tamedImps,
+      hydraTamed: true,
+      habitMastery: structuredClone(this.habitMastery),
+    };
+    this.victoryOpen = true;
+    this.callbacks.onVictory?.(this.victorySummary);
+    this.emitHudSnapshot();
+  }
+
+  private pushCaption(
+    speaker: CaptionMessage['speaker'],
+    text: string,
+    tone: CaptionMessage['tone']
+  ): void {
+    this.captionSeq += 1;
+    this.caption = { id: this.captionSeq, speaker, text, tone };
+  }
+
+  private handleKeyDown(e: KeyboardEvent): void {
+    this.sfx.unlockFromGesture();
+    this.sfx.setMusicZone(this.zoneId, this.player.arcaneFocus);
+
+    const target = e.target as HTMLElement | null;
+    const isTyping =
+      target &&
+      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+
+    if (isTyping) return;
+
+    const key = e.key.toLowerCase();
+    this.keys.add(key);
+
+    if (key === 'e' && !this.shrineOpen && !this.paused && !this.victoryOpen) {
+      this.triggerInteract();
+    } else if (key === 'shift' && !this.shrineOpen && !this.paused && !this.victoryOpen) {
+      this.tryArcaneHop();
+    } else if ((key === '1' || key === '2' || key === '3') && !this.player.arcaneFocus && !this.shrineOpen) {
+      this.pingFamiliar(Number(key) as 1 | 2 | 3);
+    }
+  }
+
+  private handleKeyUp(e: KeyboardEvent): void {
+    this.keys.delete(e.key.toLowerCase());
+  }
+
+  private tryArcaneHop(): void {
+    if (this.hopCooldown > 0 || this.player.hopTimer > 0) return;
+    this.player.hopTimer = 0.2;
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.3);
+    this.hopCooldown = 1.8;
+    const mag = Math.hypot(this.player.facingX, this.player.facingY) || 1;
+    this.hopDirX = this.player.facingX / mag;
+    this.hopDirY = this.player.facingY / mag;
+    this.sfx.playHop();
+    this.effects.spawnHopSparkles(this.player.x, this.player.y);
+  }
+
+  private update(realDt: number): void {
+    // Hit-stop freeze on Critical Clarity (60ms)
+    if (this.effects.hitStopTimer > 0) {
+      this.effects.hitStopTimer = Math.max(0, this.effects.hitStopTimer - realDt);
+      this.effects.update(0, realDt);
+      return;
+    }
+
+    // Generous Dynamic Bullet Time (20s combat budget, speech grace pause, 0.35x fallback floor)
+    this.focusActivityAge += realDt;
+    let targetScale = 1.0;
+    if (this.paused || this.shrineOpen || this.victoryOpen) {
+      targetScale = SLOW_MO_SCALES.PAUSED;
+    } else if (this.player.arcaneFocus) {
+      if (this.settings.classroomSilentMode) {
+        targetScale = SLOW_MO_SCALES.PAUSED;
+      } else if (this.zoneId <= 2) {
+        // Safe learning zones (Z1 Observatory & Z2 Familiar Dojo) never drain Focus
+        targetScale = SLOW_MO_SCALES.TUTORIAL;
+      } else if (this.focusBudget > 0) {
+        targetScale = SLOW_MO_SCALES.COMBAT;
+        if (this.focusActivityAge >= SLOW_MO_SCALES.ACTIVE_SPEECH_GRACE_SEC) {
+          this.focusBudget = Math.max(0, this.focusBudget - realDt);
+        }
+      } else {
+        targetScale = SLOW_MO_SCALES.FALLBACK_FLOOR;
+      }
+    } else {
+      this.focusBudget = Math.min(
+        SLOW_MO_SCALES.COMBAT_FOCUS_BUDGET_SEC,
+        this.focusBudget + realDt * SLOW_MO_SCALES.RECHARGE_PER_SEC
+      );
+    }
+    this.player.focusBudgetPct = this.focusBudget / SLOW_MO_SCALES.COMBAT_FOCUS_BUDGET_SEC;
+
+    // Smooth timeScale lerp
+    this.timeScale += (targetScale - this.timeScale) * Math.min(1, realDt * 14);
+    const dt = realDt * this.timeScale;
+    this.elapsedTime += dt;
+
+    // Timers
+    if (this.player.invulnTimer > 0) this.player.invulnTimer = Math.max(0, this.player.invulnTimer - dt);
+    if (this.player.wandWobbleTimer > 0) this.player.wandWobbleTimer = Math.max(0, this.player.wandWobbleTimer - realDt);
+    if (this.player.dizzyTimer > 0) this.player.dizzyTimer = Math.max(0, this.player.dizzyTimer - dt);
+    if (this.hopCooldown > 0) this.hopCooldown = Math.max(0, this.hopCooldown - dt);
+    if (this.dummyHitWobble > 0) this.dummyHitWobble = Math.max(0, this.dummyHitWobble - realDt * 1.4);
+
+    // Passive Mana regen (+12/s, paused during Arcane Focus)
+    if (!this.player.arcaneFocus && dt > 0) {
+      this.mana = Math.min(this.maxMana, this.mana + MANA_RULES.REGEN_PER_SEC * dt);
+    }
+
+    // Player 8-way movement (220 px/s) + Arcane Hop burst
+    const layout = ZONE_LAYOUTS[this.zoneId];
+    if (dt > 0) {
+      let ix = 0;
+      let iy = 0;
+      if (this.keys.has('w') || this.keys.has('arrowup')) iy -= 1;
+      if (this.keys.has('s') || this.keys.has('arrowdown')) iy += 1;
+      if (this.keys.has('a') || this.keys.has('arrowleft')) ix -= 1;
+      if (this.keys.has('d') || this.keys.has('arrowright')) ix += 1;
+
+      if (this.player.hopTimer > 0) {
+        this.player.hopTimer = Math.max(0, this.player.hopTimer - dt);
+        this.player.vx = this.hopDirX * 550; // ~110px over 0.2s
+        this.player.vy = this.hopDirY * 550;
+        if (Math.random() < 0.6) {
+          this.effects.spawnHopSparkles(this.player.x, this.player.y + 8);
+        }
+      } else if (ix !== 0 || iy !== 0) {
+        const mag = Math.hypot(ix, iy);
+        const nx = ix / mag;
+        const ny = iy / mag;
+        this.player.facingX = nx;
+        this.player.facingY = ny;
+        this.player.vx += (nx * 220 - this.player.vx) * Math.min(1, dt * 16);
+        this.player.vy += (ny * 220 - this.player.vy) * Math.min(1, dt * 16);
+      } else {
+        this.player.vx *= Math.pow(0.001, dt);
+        this.player.vy *= Math.pow(0.001, dt);
+      }
+
+      const resolved = resolveWorldCollisions(
+        this.player.x + this.player.vx * dt,
+        this.player.y + this.player.vy * dt,
+        18,
+        layout
+      );
+      this.player.x = resolved.x;
+      this.player.y = resolved.y;
+
+      // Update trailing scarf
+      const s0 = this.player.scarfTrail[0];
+      const s1 = this.player.scarfTrail[1];
+      s0.x += (this.player.x - this.player.facingX * 10 - s0.x) * Math.min(1, dt * 12);
+      s0.y += (this.player.y + 4 - this.player.facingY * 6 - s0.y) * Math.min(1, dt * 12);
+      s1.x += (s0.x - this.player.facingX * 8 - s1.x) * Math.min(1, dt * 10);
+      s1.y += (s0.y + 2 - this.player.facingY * 5 - s1.y) * Math.min(1, dt * 10);
+    }
+
+    // Zone 1 Tutorial Step 0: Stepping into the glowing Astral Ring
+    if (this.zoneId === 1 && this.tutorialStep === 0 && layout.tutorialCircle) {
+      const dist = Math.hypot(
+        this.player.x - layout.tutorialCircle.x,
+        this.player.y - layout.tutorialCircle.y
+      );
+      if (dist <= layout.tutorialCircle.r) {
+        this.tutorialStep = 1;
+        this.sfx.playShrine();
+        this.effects.spawnRipple(layout.tutorialCircle.x, layout.tutorialCircle.y, 70, PALETTE.runeGoal, 0.45, 3);
+        this.pushCaption(
+          'Archmage',
+          'A Fractured Spark is pulsing ahead! Press [E] (or click Strike Spark) to seal it!',
+          'info'
+        );
+        this.sfx.speakHint('Press E to seal the Fractured Spark!');
+        this.emitHudSnapshot();
+      }
+    }
+
+    // Zone 2 Familiar Dojo: Clockwork Bubble Launcher & Holo-Imp respawn
+    if (this.zoneId === 2 && dt > 0 && layout.dojoStations) {
+      this.dojoBubbleTimer -= dt;
+      if (this.dojoBubbleTimer <= 0) {
+        this.dojoBubbleTimer = 2.2;
+        const launcher = layout.dojoStations.wardLauncher;
+        const angle = Math.atan2(this.player.y - launcher.y, this.player.x - launcher.x);
+        this.hazards.push({
+          id: `dojo-bubble-${Date.now()}-${Math.random()}`,
+          x: launcher.x,
+          y: launcher.y,
+          vx: Math.cos(angle) * 120,
+          vy: Math.sin(angle) * 120,
+          r: 11,
+          color: PALETTE.runeConstraintsGlow,
+          kind: 'dojo_bubble',
+          life: 4.5,
+          harmless: true,
+        });
+      }
+
+      const hasHoloImp = this.enemies.some((e) => e.isDojoProp && e.isMirage && e.hp > 0);
+      if (!hasHoloImp) {
+        if (this.dojoHoloRespawnTimer <= 0) {
+          this.dojoHoloRespawnTimer = 3.5;
+        } else {
+          this.dojoHoloRespawnTimer -= dt;
+          if (this.dojoHoloRespawnTimer <= 0) {
+            this.spawnDojoHoloImp();
+          }
+        }
+      }
+    }
+
+    // Update Familiars
+    if (dt > 0) {
+      this.familiars.update({
+        dt,
+        time: this.elapsedTime,
+        playerX: this.player.x,
+        playerY: this.player.y,
+        mana: this.mana,
+        maxMana: this.maxMana,
+        spendMana: (amt) => {
+          if (this.mana < amt) return false;
+          this.mana -= amt;
+          return true;
+        },
+        refundMana: (amt) => {
+          this.mana = Math.min(this.maxMana, this.mana + amt);
+        },
+        enemies: this.enemies,
+        hazards: this.hazards,
+        effects: this.effects,
+        sfx: this.sfx,
+        onCoachCaption: (speaker, text, tone) => this.pushCaption(speaker, text, tone),
+        onMiragePopped: (enemy) => this.popMirageEnemy(enemy),
+        isDojo: this.zoneId === 2,
+      });
+    }
+
+    // Update Enemies (Imps & Mirage Decoys)
+    if (dt > 0) {
+      this.updateEnemies(dt, layout);
+      this.updateHazards(dt, layout);
+    }
+
+    // Update Zone 4 Hallucination Hydra
+    if (this.zoneId === 4 && dt > 0) {
+      this.hydra.update({
+        dt,
+        time: this.elapsedTime,
+        playerX: this.player.x,
+        playerY: this.player.y,
+        familiars: this.familiars,
+        hazards: this.hazards,
+        effects: this.effects,
+        sfx: this.sfx,
+        onCoachCaption: (speaker, text, tone) => this.pushCaption(speaker, text, tone),
+        onPlayerPushedByBreath: () => {
+          this.player.x = Math.max(layout.bounds.left + 24, this.player.x - 55);
+          this.player.dizzyTimer = 1.5;
+          // Do NOT cancel arcaneFocus on Hydra breath pushback!
+          this.sfx.playMiscast();
+        },
+      });
+    }
+
+    // Update Effects
+    this.effects.update(dt, realDt);
+
+    // Throttled ~10Hz HUD Snapshot emission
+    this.hudEmitAccum += realDt;
+    if (this.hudEmitAccum >= 0.1) {
+      this.hudEmitAccum = 0;
+      this.emitHudSnapshot();
+    }
+  }
+
+  private updateEnemies(dt: number, layout: (typeof ZONE_LAYOUTS)[ZoneId]): void {
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+      if (e.calloutTimer > 0) {
+        e.calloutTimer = Math.max(0, e.calloutTimer - dt);
+        if (e.calloutTimer === 0) e.callout = undefined;
+      }
+      if (e.weakSpotTimer > 0) {
+        e.weakSpotTimer = Math.max(0, e.weakSpotTimer - dt);
+        if (e.weakSpotTimer === 0) e.weakSpotMarked = false;
+      }
+
+      // Non-violent inflate & star-confetti poof when clarified!
+      if (e.poofTimer > 0) {
+        e.poofTimer -= dt;
+        if (e.poofTimer <= 0) {
+          this.effects.spawnConfettiPoof(e.x, e.y, 12);
+          if (!e.isMirage) {
+            this.effects.spawnCallout(e.x, e.y - 20, 'Clarified!', PALETTE.runeVerificationGlow, 0.95);
+          }
+          this.enemies.splice(i, 1);
+        }
+        continue;
+      }
+
+      // Gentle kiting chase (harmless goofy wander if spawned in Zone 1 tutorial)
+      const dx = this.player.x - e.x;
+      const dy = this.player.y - e.y;
+      const dist = Math.hypot(dx, dy) || 1;
+
+      if (e.isDojoProp) {
+        // Stationary Dojo targets & holo-imps stay at their station pedestals
+        continue;
+      }
+
+      if (this.zoneId === 1) {
+        // Goofy butterfly-chasing loop in Zone 1
+        e.x += Math.cos(this.elapsedTime * 2.2 + e.phase) * 45 * dt;
+        e.y += Math.sin(this.elapsedTime * 3.1 + e.phase) * 35 * dt;
+      } else {
+        const desiredDist = e.isMirage ? 150 : 175;
+        const speed = e.isMirage ? 68 : 62;
+        if (dist > desiredDist) {
+          e.vx = (dx / dist) * speed;
+          e.vy = (dy / dist) * speed;
+        } else {
+          // Orbit playfully
+          e.vx = (-dy / dist) * speed * 0.65;
+          e.vy = (dx / dist) * speed * 0.65;
+        }
+        const res = resolveWorldCollisions(e.x + e.vx * dt, e.y + e.vy * dt, e.r, layout);
+        e.x = res.x;
+        e.y = res.y;
+
+        // Real imps lob slow telegraphed purple mud-bubbles
+        if (!e.isMirage) {
+          e.attackCooldown -= dt;
+          if (e.attackCooldown <= 0) {
+            e.attackCooldown = 3.2 + Math.random() * 1.4;
+            const angle = Math.atan2(dy, dx);
+            this.hazards.push({
+              id: `mud-${Date.now()}-${Math.random()}`,
+              x: e.x,
+              y: e.y,
+              vx: Math.cos(angle) * 135,
+              vy: Math.sin(angle) * 135,
+              r: 10,
+              color: PALETTE.feedbackMiscast,
+              kind: 'mud_bubble',
+              life: 4.2,
+            });
+          }
+        }
+      }
+    }
+
+    // Zone 3 Courtyard wave progression check (real imps all clarified)
+    if (this.zoneId === 3 && this.zone3Wave > 0 && this.zone3Wave < 3) {
+      const remainingReal = this.enemies.filter((e) => !e.isMirage && e.hp > 0);
+      if (remainingReal.length === 0) {
+        // Poof any leftover mirages
+        for (const m of this.enemies) {
+          if (m.isMirage && m.poofTimer <= 0) m.poofTimer = 0.1;
+        }
+        if (this.zone3Wave === 1) {
+          this.zone3Wave = 2;
+          this.resolve = this.maxResolve;
+          this.sfx.playShrine();
+          this.spawnZone3Wave(2);
+          this.emitHudSnapshot();
+        } else if (this.zone3Wave === 2) {
+          this.zone3Wave = 3;
+          this.zone3ArchUnlocked = true;
+          this.resolve = this.maxResolve;
+          this.xp += 60;
+          this.sfx.playShrine();
+          this.effects.spawnArcadeSplash(
+            'COURTYARD CLEARED!!',
+            'Zone 4 Boss Gate Unlocked!',
+            PALETTE.runeVerification,
+            PALETTE.feedbackCrit
+          );
+          this.effects.spawnCallout(this.player.x, this.player.y - 45, 'Zone 4 Boss Gate Unlocked!', PALETTE.runeVerificationGlow, 1.1);
+          this.pushCaption(
+            'Archmage',
+            'Courtyard cleared! Tune your Familiars at the Shrine, then head right to the Hallucination Hydra!',
+            'crit'
+          );
+          this.emitHudSnapshot();
+        }
+      }
+    }
+  }
+
+  private updateHazards(dt: number, layout: (typeof ZONE_LAYOUTS)[ZoneId]): void {
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+      h.life -= dt;
+      h.x += h.vx * dt;
+      h.y += h.vy * dt;
+
+      if (
+        h.life <= 0 ||
+        h.x < layout.bounds.left ||
+        h.x > layout.bounds.right ||
+        h.y < layout.bounds.top ||
+        h.y > layout.bounds.bottom
+      ) {
+        this.hazards.splice(i, 1);
+        continue;
+      }
+
+      // Pillar collision (cover!)
+      let hitPillar = false;
+      for (const p of layout.pillars) {
+        if (Math.hypot(h.x - p.x, h.y - p.y) < h.r + p.r) {
+          this.effects.spawnRipple(h.x, h.y, 24, h.color, 0.25, 2);
+          hitPillar = true;
+          break;
+        }
+      }
+      if (hitPillar) {
+        this.hazards.splice(i, 1);
+        continue;
+      }
+
+      // Safe Shrine aura in Zone 2 protects player
+      if (
+        layout.shrinePos &&
+        Math.hypot(this.player.x - layout.shrinePos.x, this.player.y - layout.shrinePos.y) <
+          layout.shrinePos.r + 12
+      ) {
+        continue;
+      }
+
+      // Player hit check (gentle coral-rose ring, never harsh red screen flash)
+      if (this.player.invulnTimer <= 0 && Math.hypot(h.x - this.player.x, h.y - this.player.y) < h.r + 16) {
+        this.hazards.splice(i, 1);
+
+        // Zone 2 Dojo test bubbles are completely harmless — never reduce Resolve Hearts!
+        if (h.kind === 'dojo_bubble' || h.harmless) {
+          this.effects.spawnRipple(this.player.x, this.player.y, 32, PALETTE.runeConstraintsGlow, 0.3, 2);
+          this.effects.spawnCallout(this.player.x, this.player.y - 34, 'Harmless Bubble!', PALETTE.runeConstraintsGlow, 0.85);
+          continue;
+        }
+
+        this.resolve = Math.max(0, this.resolve - 1);
+        this.player.invulnTimer = 1.2;
+        this.sfx.playResolveBump();
+        this.effects.spawnRipple(this.player.x, this.player.y, 44, PALETTE.meterResolve, 0.36, 3);
+        this.effects.spawnCallout(this.player.x, this.player.y - 34, '-1 Resolve', PALETTE.meterResolve, 0.95);
+
+        // Friendly Time Rewind at 0 Resolve Hearts (never harsh Game Over!)
+        if (this.resolve <= 0) {
+          this.resolve = this.maxResolve;
+          this.mana = this.maxMana;
+          this.hazards = [];
+          this.sfx.playShrine();
+          this.effects.spawnRipple(this.player.x, this.player.y, 95, PALETTE.runeGoal, 0.55, 3);
+          this.effects.spawnCallout(this.player.x, this.player.y - 48, 'Time Rewind! Full Resolve!', PALETTE.runeGoalGlow, 1.1);
+          this.pushCaption(
+            'Archmage',
+            'Time Rewind! Your 5 Resolve Hearts are restored — use Shift to Hop or let Ward Golem shield you!',
+            'info'
+          );
+        }
+        this.emitHudSnapshot();
+      }
+    }
+  }
+
+  private render(): void {
+    const ctx = this.ctx;
+    const layout = ZONE_LAYOUTS[this.zoneId];
+    const cam = this.effects.getCameraOffset();
+
+    ctx.save();
+    ctx.translate(cam.x, cam.y);
+
+    // 1. World floor, tiles, lanterns, pillars, shrine, archways
+    const nextArchUnlocked =
+      this.zoneId === 1
+        ? this.zone1ArchUnlocked
+        : this.zoneId === 2
+          ? this.zone2ArchUnlocked
+          : this.zoneId === 3
+            ? this.zone3ArchUnlocked
+            : false;
+
+    renderWorld(ctx, layout, this.elapsedTime, {
+      nextArchUnlocked,
+      tutorialStep: this.tutorialStep,
+      shrineHighlighted:
+        (this.zoneId === 2 && !this.isAllDojoTrained()) ||
+        (this.zoneId === 3 && this.zone3Wave <= 1),
+      reducedMotion: this.settings.reducedMotion,
+      dojoTrained: this.dojoTrained,
+    });
+
+    // 2. Zone 1 NPCs (Archmage, Fractured Spark, Training Dummy & Shadowless Holo-Twin)
+    if (this.zoneId === 1) {
+      if (layout.archmagePos) {
+        const bubble =
+          this.tutorialStep === 0
+            ? 'Step into the ring!'
+            : this.tutorialStep === 1
+              ? 'Press [E] to seal Spark!'
+              : this.tutorialStep === 2
+                ? 'Cast at the bullseye!'
+                : this.tutorialStep === 3
+                  ? "Try saying 'Do something!'"
+                  : this.tutorialStep === 4
+                    ? 'Add a Guardrail rule!'
+                    : this.tutorialStep === 5
+                      ? 'Verify its shadow!'
+                      : 'Off to Zone 2 Dojo!';
+        drawArchmage(
+          ctx,
+          layout.archmagePos.x,
+          layout.archmagePos.y,
+          this.elapsedTime,
+          bubble,
+          this.settings.reducedMotion
+        );
+      }
+      if (!this.sparkShattered && this.tutorialStep <= 1 && layout.sparkPos) {
+        drawFracturedSpark(
+          ctx,
+          layout.sparkPos.x,
+          layout.sparkPos.y,
+          this.elapsedTime,
+          this.settings.reducedMotion
+        );
+      }
+      if (layout.dummyPos) {
+        drawTrainingDummy(
+          ctx,
+          layout.dummyPos.x,
+          layout.dummyPos.y,
+          this.dummyHitWobble,
+          this.settings.reducedMotion,
+          false
+        );
+      }
+      if (this.holoTwinAlive && layout.holoDummyPos) {
+        drawTrainingDummy(
+          ctx,
+          layout.holoDummyPos.x,
+          layout.holoDummyPos.y,
+          0,
+          this.settings.reducedMotion,
+          true
+        );
+      }
+    }
+
+    // 2b. Zone 2 Familiar Dojo Clockwork Bubble Launcher
+    if (this.zoneId === 2 && layout.dojoStations) {
+      drawDojoLauncher(
+        ctx,
+        layout.dojoStations.wardLauncher.x,
+        layout.dojoStations.wardLauncher.y,
+        this.elapsedTime,
+        this.settings.reducedMotion
+      );
+    }
+
+    // 3. Swarm Resonance golden triangle links
+    this.familiars.renderSwarmLinks(ctx, this.player.x, this.player.y, this.elapsedTime);
+
+    // 4. Zone 4 Hallucination Hydra
+    if (this.zoneId === 4) {
+      drawHydra(ctx, this.hydra.getRenderState(), this.elapsedTime, this.settings.reducedMotion);
+    }
+
+    // 5. Enemies (Imps, Mirage Decoys & Dojo Target Dummy prop)
+    for (const e of this.enemies) {
+      if (e.isDojoProp && !e.isMirage) {
+        drawTrainingDummy(ctx, e.x, e.y, e.weakSpotMarked ? 0.35 : 0, this.settings.reducedMotion, false);
+        if (e.weakSpotMarked) {
+          ctx.save();
+          ctx.strokeStyle = PALETTE.runeContextGlow;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(e.x, e.y - 16, 26 + Math.sin(this.elapsedTime * 8) * 3, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else {
+        drawImp(ctx, e, this.elapsedTime, this.settings.reducedMotion);
+      }
+    }
+
+    // 6. Hazards (mud bubbles & speech rings)
+    for (const h of this.hazards) {
+      ctx.save();
+      ctx.fillStyle = h.color;
+      ctx.strokeStyle = PALETTE.void;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.globalAlpha = 0.65;
+      ctx.beginPath();
+      ctx.arc(h.x - h.r * 0.3, h.y - h.r * 0.3, h.r * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 7. Apprentice Wizard
+    drawWizard(ctx, this.player, this.elapsedTime, this.settings.reducedMotion);
+
+    // 8. Orbiting AI Familiars
+    for (const f of this.familiars.getRenderStates()) {
+      drawFamiliar(ctx, f, this.elapsedTime, this.settings.reducedMotion);
+    }
+
+    // 9. Particles, Beams, Visual Ripples, Floating Callouts
+    this.effects.render(ctx);
+
+    ctx.restore();
+
+    // 10. Soft Arcane Focus edge vignette (never darkens center)
+    if (this.player.arcaneFocus) {
+      const vig = ctx.createRadialGradient(
+        WORLD_WIDTH / 2,
+        WORLD_HEIGHT / 2,
+        WORLD_HEIGHT * 0.32,
+        WORLD_WIDTH / 2,
+        WORLD_HEIGHT / 2,
+        WORLD_WIDTH * 0.56
+      );
+      vig.addColorStop(0, 'rgba(19, 23, 46, 0)');
+      vig.addColorStop(1, 'rgba(19, 23, 46, 0.38)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    }
+  }
+
+  private computeInteractPrompt(): InteractPrompt | null {
+    const layout = ZONE_LAYOUTS[this.zoneId];
+
+    if (this.zoneId === 1 && !this.sparkShattered && this.tutorialStep === 1 && layout.sparkPos) {
+      return { label: 'Press [E] to Strike Fractured Spark', kind: 'spark' };
+    }
+    if (layout.shrinePos) {
+      if (Math.hypot(this.player.x - layout.shrinePos.x, this.player.y - layout.shrinePos.y) < 84) {
+        return { label: 'Press [E] to Open Summoning Shrine', kind: 'shrine' };
+      }
+    }
+    if (layout.archwayNext) {
+      const unlocked =
+        this.zoneId === 1
+          ? this.zone1ArchUnlocked
+          : this.zoneId === 2
+            ? this.zone2ArchUnlocked
+            : this.zoneId === 3
+              ? this.zone3ArchUnlocked
+              : false;
+      if (unlocked && Math.hypot(this.player.x - layout.archwayNext.x, this.player.y - layout.archwayNext.y) < 76) {
+        return { label: `Press [E] to Enter ${layout.archwayNext.label}`, kind: 'archway_next' };
+      }
+    }
+    if (layout.archwayPrev) {
+      if (Math.hypot(this.player.x - layout.archwayPrev.x, this.player.y - layout.archwayPrev.y) < 72) {
+        return { label: `Press [E] — ${layout.archwayPrev.label}`, kind: 'archway_prev' };
+      }
+    }
+    if (layout.archmagePos) {
+      if (Math.hypot(this.player.x - layout.archmagePos.x, this.player.y - layout.archmagePos.y) < 75) {
+        return { label: 'Press [E] to Talk to Archmage Mentor', kind: 'archmage' };
+      }
+    }
+    return null;
+  }
+
+  private getTutorialHint(): TutorialHint {
+    if (this.zoneId !== 1 || this.tutorialStep >= 6) {
+      return { active: false, step: 6, title: '', instruction: '', highlightHabits: [] };
+    }
+    if (this.tutorialStep === 0) {
+      return {
+        active: true,
+        step: 0,
+        title: 'Apprentice Trial — Move',
+        instruction: 'Use WASD or Arrow Keys to step into the glowing Astral Ring.',
+        highlightHabits: [],
+      };
+    }
+    if (this.tutorialStep === 1) {
+      return {
+        active: true,
+        step: 1,
+        title: 'Fractured Spark!',
+        instruction: 'Press [E] or click Strike Spark to shatter the rogue magic spark!',
+        highlightHabits: ['clear_goal'],
+      };
+    }
+    if (this.tutorialStep === 2) {
+      return {
+        active: true,
+        step: 2,
+        title: 'Rune 1 & 2 — Goal + Context',
+        instruction: 'Hold SPACE (or press ENTER) and aim at the dummy bullseye.',
+        suggestedPrompt: "Frost bolt the dummy's glowing bullseye",
+        highlightHabits: ['clear_goal', 'context_pointing'],
+      };
+    }
+    if (this.tutorialStep === 3) {
+      return {
+        active: true,
+        step: 3,
+        title: 'Vague Spell Demo',
+        instruction: "Cast a vague wish like 'Do something!' to see a playful Miscast.",
+        suggestedPrompt: 'Do something!',
+        highlightHabits: [],
+      };
+    }
+    if (this.tutorialStep === 4) {
+      return {
+        active: true,
+        step: 4,
+        title: 'Rune 3 — Guardrail',
+        instruction: 'Banish the Glitch-Wraith with a safety rule (frost only, no fire).',
+        suggestedPrompt: 'Banish the imp with frost only, avoid lanterns, 1 target',
+        highlightHabits: ['clear_goal', 'context_pointing', 'constraints_guardrails'],
+      };
+    }
+    return {
+      active: true,
+      step: 5,
+      title: 'Rune 4 — Shadow Check',
+      instruction: 'Verify the Shadowless Holo-Twin before striking to shatter it!',
+      suggestedPrompt: 'Verify shadow on the holo decoy and shatter it',
+      highlightHabits: ['clear_goal', 'context_pointing', 'verification'],
+    };
+  }
+
+  private getEncounterContext(): EncounterContext {
+    const activeFamiliars = this.familiars.getActiveFamiliarIds();
+    if (this.zoneId === 1) {
+      if (this.tutorialStep === 4) {
+        return {
+          zoneId: 'zone1_observatory',
+          lessonId: 'tutorial_guardrail',
+          targetName: 'Glitch Wraith',
+          targetWeakSpot: 'fuzzy plume',
+          hazards: ['lanterns'],
+          activeFamiliars,
+          requiredHabits: ['clear_goal', 'context_pointing', 'constraints_guardrails'],
+        };
+      }
+      if (this.tutorialStep === 5) {
+        return {
+          zoneId: 'zone1_observatory',
+          lessonId: 'tutorial_shadow_check',
+          targetName: 'Holo Twin Dummy',
+          targetWeakSpot: 'missing shadow',
+          hazards: ['lanterns', 'holo decoys'],
+          activeFamiliars,
+          requiredHabits: ['clear_goal', 'context_pointing', 'verification'],
+        };
+      }
+      return {
+        zoneId: 'zone1_observatory',
+        lessonId: this.tutorialStep === 3 ? 'tutorial_miscast' : 'tutorial_first_cast',
+        targetName: 'Training Dummy',
+        targetWeakSpot: 'glowing bullseye',
+        hazards: ['lanterns'],
+        activeFamiliars,
+        requiredHabits: ['clear_goal', 'context_pointing'],
+      };
+    }
+    if (this.zoneId === 2) {
+      return {
+        zoneId: 'zone2_dojo',
+        lessonId: 'dojo_train_helpers',
+        targetName: 'Dojo Target',
+        targetWeakSpot: 'glowing rune',
+        hazards: ['test bubbles', 'holo decoys'],
+        activeFamiliars,
+        requiredHabits: ['clear_goal', 'context_pointing'],
+      };
+    }
+    if (this.zoneId === 3) {
+      return {
+        zoneId: 'zone3_courtyard',
+        lessonId: this.zone3Wave === 2 ? 'courtyard_mirage_wave' : 'courtyard_imp_wave',
+        targetName: this.zone3Wave === 2 ? 'Shadowed Ambiguity Imp' : 'Ambiguity Imp',
+        targetWeakSpot: this.zone3Wave === 2 ? 'floor shadow' : 'glowing weak spot',
+        hazards: ['mud bubbles', 'mirage decoys'],
+        activeFamiliars,
+        requiredHabits:
+          this.zone3Wave === 2
+            ? ['clear_goal', 'context_pointing', 'verification']
+            : ['clear_goal', 'context_pointing', 'constraints_guardrails'],
+      };
+    }
+    const realHead = this.hydra.getRealHead();
+    return {
+      zoneId: 'zone4_hydra',
+      lessonId: 'hydra_swarm_boss',
+      targetName: 'Hallucination Hydra Real Core',
+      targetWeakSpot: `${realHead.weaknessElement} collar rune`,
+      hazards: ['mirage heads', 'glitter breath'],
+      activeFamiliars,
+      requiredHabits: ['clear_goal', 'context_pointing', 'constraints_guardrails', 'verification'],
+    };
+  }
+
+  private computeLevelInfo(): { level: number; levelTitle: string; xpToNextLevel: number } {
+    let current = LEVEL_THRESHOLDS[0];
+    let next = LEVEL_THRESHOLDS[1];
+    for (let i = 0; i < LEVEL_THRESHOLDS.length; i++) {
+      if (this.xp >= LEVEL_THRESHOLDS[i].xp) {
+        current = LEVEL_THRESHOLDS[i];
+        next = LEVEL_THRESHOLDS[i + 1] ?? LEVEL_THRESHOLDS[i];
+      }
+    }
+    return {
+      level: current.level,
+      levelTitle: current.title,
+      xpToNextLevel: next.xp,
+    };
+  }
+
+  getSnapshot(): HudSnapshot {
+    const layout = ZONE_LAYOUTS[this.zoneId];
+    const levelInfo = this.computeLevelInfo();
+    return {
+      resolve: this.resolve,
+      maxResolve: this.maxResolve,
+      mana: Math.round(this.mana),
+      maxMana: this.maxMana,
+      xp: this.xp,
+      level: levelInfo.level,
+      levelTitle: levelInfo.levelTitle,
+      xpToNextLevel: levelInfo.xpToNextLevel,
+      zoneId: this.zoneId,
+      zoneName: layout.name,
+      zoneSubtitle: layout.subtitle,
+      waveIndex: this.zoneId === 3 ? Math.min(2, this.zone3Wave) : 0,
+      waveTotal: this.zoneId === 3 ? 2 : 0,
+      arcaneFocusActive: this.player.arcaneFocus,
+      focusBudgetPct: this.focusBudget / SLOW_MO_SCALES.COMBAT_FOCUS_BUDGET_SEC,
+      comboStreak: this.comboStreak,
+      storyIntroSeen: this.storyIntroSeen,
+      dojoTrained: { ...this.dojoTrained },
+      dojo: {
+        active: this.zoneId === 2,
+        trained: { ...this.dojoTrained },
+        allTrained: this.isAllDojoTrained(),
+      },
+      familiars: this.familiars.getHudStates(),
+      swarmResonanceReady: this.familiars.isSwarmResonanceReady(),
+      boss: this.hydra.getHudState(this.zoneId === 4, this.familiars.blackboard.resonanceActive),
+      caption: this.caption,
+      interactPrompt: this.computeInteractPrompt(),
+      tutorial: this.getTutorialHint(),
+      encounter: this.getEncounterContext(),
+      shrineOpen: this.shrineOpen,
+      victoryOpen: this.victoryOpen,
+      victorySummary: this.victorySummary,
+      sandboxMode: this.sandboxMode,
+      lastCastOutcome: this.lastCastOutcome,
+      lastMissingHabits: this.lastMissingHabits,
+    };
+  }
+
+  private emitHudSnapshot(): void {
+    this.callbacks.onHudUpdate(this.getSnapshot());
+  }
+}

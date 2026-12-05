@@ -1,0 +1,1421 @@
+// V2 Cel-Shaded Astral Indie-RPG Procedural 2D Canvas Sprites
+// Crisp obsidian ink outlines, faceted cel shading, luminous eyes, holographic scanlines on Mirages.
+
+import { PALETTE, RUNE_SPECS, drawRuneShape, type HabitRuneKey } from './palette.ts';
+
+export interface WizardRenderState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facingX: number;
+  facingY: number;
+  arcaneFocus: boolean;
+  focusBudgetPct?: number;
+  activeRune: HabitRuneKey;
+  invulnTimer: number;
+  wandWobbleTimer: number; // Comical wobble/boing on Miscast
+  hopTimer: number;
+  scarfTrail: Array<{ x: number; y: number }>;
+  dizzyTimer: number;
+}
+
+export interface ImpRenderState {
+  id: string;
+  x: number;
+  y: number;
+  r: number;
+  isMirage: boolean;
+  verified: boolean;
+  weakSpotMarked: boolean;
+  hp: number;
+  maxHp: number;
+  hitFlash: number;
+  poofTimer: number; // >0 when inflating before confetti poof
+  phase: number;
+  callout?: string;
+}
+
+export interface FamiliarRenderState {
+  id: 'scout_sprite' | 'ward_golem' | 'critic_wisp';
+  x: number;
+  y: number;
+  state: 'ORBIT' | 'SEEK_TARGET' | 'ACTING' | 'SYNERGY_LINK' | 'MISBEHAVING' | 'COOLDOWN';
+  misbehavior?: string;
+  shieldAngle?: number;
+  callout?: string;
+  phase: number;
+}
+
+export interface HydraHeadRenderState {
+  id: 'tall_tale' | 'mirage' | 'ramble';
+  x: number;
+  y: number;
+  isReal: boolean;
+  miragePopped: boolean;
+  verified: boolean;
+  weaknessElement: 'Frost' | 'Spark' | 'Sun';
+  telegraphProgress: number; // 0..1 when inhaling Glitter-Confetti Breath
+  callout?: string;
+}
+
+export interface HydraRenderState {
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  crownsRemaining: number;
+  tamed: boolean;
+  tameAnimProgress: number; // 0..1 shrink into sleek Spirit-Wyrm
+  hitFlash: number;
+  heads: HydraHeadRenderState[];
+}
+
+function drawGroundShadow(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number): void {
+  ctx.save();
+  ctx.fillStyle = PALETTE.shadow;
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawHoloScanlines(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  time: number,
+  reducedMotion: boolean
+): void {
+  ctx.save();
+  const scroll = reducedMotion ? 0 : (time * 28) % 6;
+  ctx.fillStyle = PALETTE.holoScan;
+  for (let sy = top + scroll; sy < top + height; sy += 6) {
+    ctx.fillRect(left, sy, width, 1.6);
+  }
+  ctx.restore();
+}
+
+function drawMicroCallout(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  text: string,
+  color: string = PALETTE.textPrimary
+): void {
+  ctx.save();
+  ctx.font = '800 12px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const metrics = ctx.measureText(text);
+  const padX = 8;
+  const w = metrics.width + padX * 2;
+  const h = 21;
+  ctx.fillStyle = 'rgba(13, 17, 36, 0.92)';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - h / 2, w, h, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y + 0.5);
+  ctx.restore();
+}
+
+/**
+ * 1. Hooded Luminous-Eyed Astral Battlemage (Player)
+ */
+export function drawWizard(
+  ctx: CanvasRenderingContext2D,
+  w: WizardRenderState,
+  time: number,
+  reducedMotion: boolean
+): void {
+  ctx.save();
+
+  // Invulnerability soft flash
+  if (w.invulnTimer > 0 && Math.floor(time * 14) % 2 === 0) {
+    ctx.globalAlpha = 0.65;
+  }
+
+  // Ground shadow
+  drawGroundShadow(ctx, w.x, w.y + 19, 18, 8.5);
+
+  // Bullet-Time Focus Arc ring when arcaneFocus is active
+  if (w.arcaneFocus) {
+    const pct = Math.max(0, Math.min(100, w.focusBudgetPct ?? 100)) / 100;
+    const arcColor = pct < 0.25 ? PALETTE.meterResolve : PALETTE.runeContext;
+    ctx.save();
+    ctx.translate(w.x, w.y + 6);
+
+    // Subtle dark backing track
+    ctx.strokeStyle = 'rgba(13, 17, 36, 0.68)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 42, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Inner rotating astrolabe ticks
+    ctx.save();
+    if (!reducedMotion) ctx.rotate(time * 1.4);
+    ctx.strokeStyle = 'rgba(255, 201, 60, 0.45)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 8]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 34, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Depleting Focus Budget Arc (starts at top -PI/2, sweeps clockwise)
+    const startAngle = -Math.PI / 2;
+    const endAngle = startAngle + Math.PI * 2 * pct;
+    ctx.strokeStyle = arcColor;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, 42, startAngle, endAngle);
+    ctx.stroke();
+
+    // Luminous leading pip at end of focus arc
+    if (pct > 0.02) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(Math.cos(endAngle) * 42, Math.sin(endAngle) * 42, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Flowing astral energy scarf ribbon
+  if (w.scarfTrail.length > 0) {
+    for (let i = w.scarfTrail.length - 1; i >= 0; i--) {
+      const pt = w.scarfTrail[i];
+      const r = i === 0 ? 6.5 : 4.2;
+      ctx.fillStyle = i === 0 ? PALETTE.runeContext : PALETTE.runeGoal;
+      ctx.strokeStyle = PALETTE.void;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y - r);
+      ctx.lineTo(pt.x + r * 1.2, pt.y);
+      ctx.lineTo(pt.x, pt.y + r);
+      ctx.lineTo(pt.x - r * 1.2, pt.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  const speed = Math.hypot(w.vx, w.vy);
+  const idleSquash = reducedMotion ? 1 : 1 + 0.025 * Math.sin(time * 4.5 + speed * 0.02);
+  const lean = Math.max(-0.14, Math.min(0.14, w.vx * 0.0006));
+
+  ctx.save();
+  ctx.translate(w.x, w.y);
+  ctx.scale(2 - idleSquash, idleSquash);
+  ctx.rotate(lean);
+
+  // Outer Battlemage Cloak Silhouette (sharp angular cel-shaded mantle)
+  ctx.fillStyle = PALETTE.wizardHat;
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(-16, 17);
+  ctx.lineTo(-14, -4);
+  ctx.lineTo(-9, -12);
+  ctx.lineTo(9, -12);
+  ctx.lineTo(14, -4);
+  ctx.lineTo(16, 17);
+  ctx.lineTo(6, 19);
+  ctx.lineTo(0, 15);
+  ctx.lineTo(-6, 19);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Cel-shaded inner robe panel
+  ctx.fillStyle = PALETTE.wizardRobe;
+  ctx.beginPath();
+  ctx.moveTo(-9, 16);
+  ctx.lineTo(-7, -7);
+  ctx.lineTo(7, -7);
+  ctx.lineTo(9, 16);
+  ctx.closePath();
+  ctx.fill();
+
+  // Luminous cyan/gold stole & shoulder pauldrons
+  ctx.fillStyle = PALETTE.runeGoal;
+  ctx.beginPath();
+  ctx.moveTo(-3.2, -7);
+  ctx.lineTo(3.2, -7);
+  ctx.lineTo(4.5, 16);
+  ctx.lineTo(-4.5, 16);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = PALETTE.wizardTrim;
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-15, -4);
+  ctx.lineTo(-7, -11);
+  ctx.lineTo(-4, -5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(15, -4);
+  ctx.lineTo(7, -11);
+  ctx.lineTo(4, -5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Pointed Arcane Hood (deep obsidian shadow inside + sharp peaked silhouette)
+  ctx.fillStyle = PALETTE.wizardHat;
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(-13, -7);
+  ctx.lineTo(-11, -18);
+  ctx.lineTo(0, -30);
+  ctx.lineTo(11, -18);
+  ctx.lineTo(13, -7);
+  ctx.quadraticCurveTo(0, -3, -13, -7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Gold-cyan hood rim trim
+  ctx.strokeStyle = PALETTE.wizardTrim;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-10, -9);
+  ctx.lineTo(0, -24);
+  ctx.lineTo(10, -9);
+  ctx.stroke();
+
+  // Shadowed face cavity under hood
+  ctx.fillStyle = PALETTE.void;
+  ctx.beginPath();
+  ctx.ellipse(0, -12.5, 8.5, 6.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Luminous glowing astral eyes (shift smoothly toward facing direction)
+  const eyeOffsetX = Math.max(-2.6, Math.min(2.6, w.facingX * 2.6));
+  const eyeOffsetY = Math.max(-1.4, Math.min(1.4, w.facingY * 1.4));
+  const eyeColor = w.arcaneFocus ? PALETTE.runeGoal : PALETTE.runeContextGlow;
+  ctx.fillStyle = eyeColor;
+  for (const ex of [-3.6, 3.6]) {
+    ctx.beginPath();
+    ctx.moveTo(ex + eyeOffsetX - 2.3, -12.8 + eyeOffsetY);
+    ctx.lineTo(ex + eyeOffsetX, -14.2 + eyeOffsetY);
+    ctx.lineTo(ex + eyeOffsetX + 2.3, -12.6 + eyeOffsetY);
+    ctx.lineTo(ex + eyeOffsetX, -11.4 + eyeOffsetY);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Sleek Astral Battlemage Staff (raises overhead in Arcane Focus, wobbles on Miscast)
+  ctx.save();
+  const wobbleAngle =
+    w.wandWobbleTimer > 0 && !reducedMotion
+      ? Math.sin(w.wandWobbleTimer * 42) * 0.55 * Math.min(1, w.wandWobbleTimer * 2)
+      : 0;
+  const wandBaseX = w.arcaneFocus ? 12 : 16;
+  const wandBaseY = w.arcaneFocus ? -9 : 3;
+  ctx.translate(wandBaseX, wandBaseY);
+  ctx.rotate((w.arcaneFocus ? -0.32 : 0.22) + wobbleAngle);
+
+  // Dark shaft + gold ferrule
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 12);
+  ctx.lineTo(0, -15);
+  ctx.stroke();
+
+  ctx.strokeStyle = PALETTE.stoneRim;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, 11);
+  ctx.lineTo(0, -14);
+  ctx.stroke();
+
+  // Crescent focus cradle around orb
+  ctx.strokeStyle = PALETTE.runeGoal;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, -18, 7.5, 0.2 * Math.PI, 0.8 * Math.PI);
+  ctx.stroke();
+
+  // Glowing faceted Rune Crystal tip
+  const orbColor = RUNE_SPECS[w.activeRune].color;
+  const orbSize = w.arcaneFocus ? 7.5 : 5.5;
+  ctx.fillStyle = orbColor;
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -18 - orbSize);
+  ctx.lineTo(orbSize * 0.78, -18);
+  ctx.lineTo(0, -18 + orbSize);
+  ctx.lineTo(-orbSize * 0.78, -18);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(-1, -19.5, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Dizzy stars if pushed back by Hydra breath without Ward
+  if (w.dizzyTimer > 0) {
+    for (let i = 0; i < 3; i++) {
+      const a = time * 6 + (i * Math.PI * 2) / 3;
+      ctx.fillStyle = PALETTE.runeGoal;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 14, -36 + Math.sin(a) * 4, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+  ctx.restore();
+}
+
+/**
+ * 2. Regal Archmage Mentor with Rotating Astrolabe Halo (Zone 1 Guide NPC)
+ */
+export function drawArchmage(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  time: number,
+  speechBubble: string | null,
+  reducedMotion: boolean
+): void {
+  ctx.save();
+
+  // Astral safe-zone aura
+  const auraR = reducedMotion ? 48 : 48 + Math.sin(time * 2.5) * 3;
+  ctx.fillStyle = 'rgba(255, 201, 60, 0.12)';
+  ctx.strokeStyle = 'rgba(255, 201, 60, 0.42)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y + 6, auraR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  drawGroundShadow(ctx, x, y + 24, 22, 10);
+
+  // Rotating Golden Astrolabe Halo behind head/shoulders
+  ctx.save();
+  ctx.translate(x, y - 16);
+  if (!reducedMotion) ctx.rotate(time * 0.55);
+  ctx.strokeStyle = PALETTE.runeGoal;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 26, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 201, 60, 0.5)';
+  ctx.setLineDash([5, 5]);
+  ctx.beginPath();
+  ctx.arc(0, 0, 20, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // 4 cardinal star nodes on astrolabe
+  ctx.fillStyle = PALETTE.runeGoalGlow;
+  for (let i = 0; i < 4; i++) {
+    const a = (Math.PI / 2) * i;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * 26, Math.sin(a) * 26, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Regal Royal-Violet Cloak & Shoulder Mantle
+  ctx.fillStyle = PALETTE.archmageCloak;
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(x - 20, y + 23);
+  ctx.lineTo(x - 16, y - 9);
+  ctx.lineTo(x, y - 14);
+  ctx.lineTo(x + 16, y - 9);
+  ctx.lineTo(x + 20, y + 23);
+  ctx.lineTo(x, y + 26);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Gold embroidered mantle & trim
+  ctx.fillStyle = PALETTE.runeGoal;
+  ctx.beginPath();
+  ctx.moveTo(x - 15, y - 8);
+  ctx.lineTo(x, y + 2);
+  ctx.lineTo(x + 15, y - 8);
+  ctx.lineTo(x + 12, y - 12);
+  ctx.lineTo(x, y - 4);
+  ctx.lineTo(x - 12, y - 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Sculpted angular silver beard & shadowed regal visage
+  ctx.fillStyle = PALETTE.void;
+  ctx.beginPath();
+  ctx.arc(x, y - 15, 11, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = PALETTE.archmageBeard;
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x - 9, y - 11);
+  ctx.lineTo(x, y + 10);
+  ctx.lineTo(x + 9, y - 11);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Luminous golden eyes
+  ctx.fillStyle = PALETTE.runeGoalGlow;
+  ctx.beginPath();
+  ctx.ellipse(x - 4, y - 16, 2.4, 1.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(x + 4, y - 16, 2.4, 1.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tall Celestial Mitre / Crowned Hat
+  ctx.fillStyle = '#3B0764';
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(x - 16, y - 22);
+  ctx.lineTo(x, y - 46);
+  ctx.lineTo(x + 16, y - 22);
+  ctx.quadraticCurveTo(x, y - 18, x - 16, y - 22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Gold forehead diamond on mitre
+  drawRuneShape(ctx, 'goal', x, y - 29, 5, true, true);
+
+  // Levitating Grimoire
+  const bookBob = reducedMotion ? 0 : Math.sin(time * 3) * 4;
+  const bx = x - 32;
+  const by = y - 5 + bookBob;
+  ctx.fillStyle = '#6D28D9';
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(bx - 10, by - 7, 20, 15, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#FEF08A';
+  ctx.fillRect(bx - 7, by - 4, 5.5, 8.5);
+  ctx.fillRect(bx + 1.5, by - 4, 5.5, 8.5);
+
+  if (speechBubble) {
+    drawMicroCallout(ctx, x, y - 62, speechBubble, PALETTE.runeGoalGlow);
+  }
+  ctx.restore();
+}
+
+/**
+ * 3. Training Dummy (Real Armored Construct OR Shadowless Holographic Mirage)
+ */
+export function drawTrainingDummy(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  hitWobbleTime: number,
+  reducedMotion: boolean,
+  isHoloMirage = false
+): void {
+  ctx.save();
+
+  // Real dummy casts a ground shadow; Holo Mirage casts ZERO shadow!
+  if (!isHoloMirage) {
+    drawGroundShadow(ctx, x, y + 20, 18, 8);
+  }
+
+  const glitchX = isHoloMirage && !reducedMotion && Math.sin(hitWobbleTime * 19 + x) > 0.85 ? 2 : 0;
+  ctx.translate(x + glitchX, y + 16);
+
+  const rot =
+    hitWobbleTime > 0 && !reducedMotion
+      ? Math.sin(hitWobbleTime * 24) * Math.exp(-(1 - hitWobbleTime) * 4) * 0.42
+      : 0;
+  ctx.rotate(rot);
+
+  if (isHoloMirage) {
+    ctx.globalAlpha = 0.72;
+  }
+
+  // Armored cross-post
+  ctx.fillStyle = isHoloMirage ? '#1E3A8A' : PALETTE.stoneWall;
+  ctx.strokeStyle = isHoloMirage ? PALETTE.runeContext : PALETTE.void;
+  ctx.lineWidth = 2.5;
+  if (isHoloMirage) ctx.setLineDash([5, 3]);
+  ctx.fillRect(-4, -22, 8, 24);
+  ctx.strokeRect(-4, -22, 8, 24);
+  ctx.fillRect(-20, -25, 40, 6);
+  ctx.strokeRect(-20, -25, 40, 6);
+
+  // Faceted hexagonal armor torso
+  ctx.fillStyle = isHoloMirage ? 'rgba(56, 189, 248, 0.32)' : PALETTE.golemBody;
+  ctx.beginPath();
+  ctx.moveTo(-14, -34);
+  ctx.lineTo(14, -34);
+  ctx.lineTo(17, -19);
+  ctx.lineTo(10, -6);
+  ctx.lineTo(-10, -6);
+  ctx.lineTo(-17, -19);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Target bullseye emblem
+  ctx.setLineDash([]);
+  ctx.fillStyle = isHoloMirage ? PALETTE.runeContextGlow : PALETTE.textPrimary;
+  ctx.beginPath();
+  ctx.arc(0, -20, 8.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = isHoloMirage ? PALETTE.bossMagenta : PALETTE.meterResolve;
+  ctx.beginPath();
+  ctx.arc(0, -20, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = PALETTE.runeGoal;
+  ctx.beginPath();
+  ctx.arc(0, -20, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Helm head
+  ctx.fillStyle = isHoloMirage ? 'rgba(56, 189, 248, 0.4)' : PALETTE.golemShoulder;
+  ctx.strokeStyle = isHoloMirage ? PALETTE.runeContext : PALETTE.void;
+  ctx.beginPath();
+  ctx.moveTo(-9, -36);
+  ctx.lineTo(-10, -48);
+  ctx.lineTo(0, -53);
+  ctx.lineTo(10, -48);
+  ctx.lineTo(9, -36);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Glowing visor slit
+  ctx.fillStyle = isHoloMirage ? PALETTE.runeContextGlow : PALETTE.runeGoal;
+  ctx.fillRect(-6, -45, 12, 3);
+
+  // Holographic scanlines overlay for Mirage Dummy
+  if (isHoloMirage) {
+    drawHoloScanlines(ctx, -20, -54, 40, 56, performance.now() * 0.001, reducedMotion);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * 3b. Fractured Spark (Zone 1 Opening Hook Crystal)
+ */
+export function drawFracturedSpark(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  time: number,
+  reducedMotion: boolean
+): void {
+  const bob = reducedMotion ? 0 : Math.sin(time * 3.8) * 5;
+  const pulse = reducedMotion ? 1 : 0.92 + 0.12 * Math.sin(time * 5.2);
+
+  ctx.save();
+  drawGroundShadow(ctx, x, y + 26, 18, 7);
+
+  // Luminous radial aura
+  const grad = ctx.createRadialGradient(x, y + bob, 4, x, y + bob, 46 * pulse);
+  grad.addColorStop(0, 'rgba(255, 201, 60, 0.45)');
+  grad.addColorStop(0.55, 'rgba(34, 211, 238, 0.22)');
+  grad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(x, y + bob, 46 * pulse, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Pulsing outer target ring
+  ctx.strokeStyle = PALETTE.runeGoal;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath();
+  ctx.arc(x, y + bob, 32 * pulse, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 3 Orbiting Fractured Shards
+  for (let i = 0; i < 3; i++) {
+    const a = (reducedMotion ? 0 : time * 2.4) + (i * Math.PI * 2) / 3;
+    const sx = x + Math.cos(a) * 24;
+    const sy = y + bob + Math.sin(a) * 14;
+    ctx.fillStyle = i % 2 === 0 ? PALETTE.runeContext : PALETTE.runeGoal;
+    ctx.strokeStyle = PALETTE.void;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - 6);
+    ctx.lineTo(sx + 4.5, sy);
+    ctx.lineTo(sx, sy + 6);
+    ctx.lineTo(sx - 4.5, sy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Central Fractured Crystal Core
+  ctx.translate(x, y + bob);
+  ctx.fillStyle = PALETTE.runeGoal;
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(0, -22);
+  ctx.lineTo(13, -4);
+  ctx.lineTo(7, 16);
+  ctx.lineTo(0, 22);
+  ctx.lineTo(-9, 14);
+  ctx.lineTo(-14, -5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Cel highlight facet + fracture seam
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.moveTo(0, -18);
+  ctx.lineTo(7, -4);
+  ctx.lineTo(0, 4);
+  ctx.lineTo(-6, -5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-7, -7);
+  ctx.lineTo(1, 0);
+  ctx.lineTo(-3, 9);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * 3c. Dojo Hazard Launcher (Zone 2 Ward Training Turret)
+ */
+export function drawDojoLauncher(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  time: number,
+  reducedMotion: boolean
+): void {
+  const charge = reducedMotion ? 0.6 : 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(time * 4.5));
+
+  ctx.save();
+  drawGroundShadow(ctx, x, y + 18, 22, 9);
+
+  // Hexagonal obsidian turret base
+  ctx.fillStyle = PALETTE.obsidian;
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i;
+    const px = x + Math.cos(a) * 20;
+    const py = y + Math.sin(a) * 18;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Left-facing armored launcher barrel
+  ctx.fillStyle = PALETTE.stoneWall;
+  ctx.beginPath();
+  ctx.roundRect(x - 28, y - 9, 26, 18, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Muzzle energy ring
+  ctx.fillStyle = PALETTE.runeConstraints;
+  ctx.fillRect(x - 28, y - 7, 5, 14);
+
+  // Armored turret housing + pulsing rose-berry core
+  ctx.fillStyle = PALETTE.golemBody;
+  ctx.beginPath();
+  ctx.arc(x + 2, y, 13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = PALETTE.runeConstraints;
+  ctx.globalAlpha = 0.5 + charge * 0.5;
+  ctx.beginPath();
+  ctx.arc(x + 2, y, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * 4. Orbiting AI Familiars (Cyber-Falcon Scout ●, Obsidian-Rose Sentinel Ward ⬡, Emerald Truth-Prism Critic ▲)
+ */
+export function drawFamiliar(
+  ctx: CanvasRenderingContext2D,
+  f: FamiliarRenderState,
+  time: number,
+  reducedMotion: boolean
+): void {
+  const bob = reducedMotion ? 0 : Math.sin(time * 4.2 + f.phase) * 3.5;
+  const fx = f.x;
+  const fy = f.y + bob;
+
+  ctx.save();
+  drawGroundShadow(ctx, fx, f.y + 18, 12, 5);
+
+  if (f.id === 'scout_sprite') {
+    // Cyber-Falcon Scout: swept razor wings + cyan energy feathers + gold visor
+    const wingFlap = reducedMotion ? 0.15 : Math.sin(time * 13 + f.phase) * 0.35;
+
+    // Swept left & right razor wings
+    ctx.fillStyle = PALETTE.runeContext;
+    ctx.strokeStyle = PALETTE.void;
+    ctx.lineWidth = 2;
+
+    ctx.save();
+    ctx.translate(fx - 7, fy);
+    ctx.rotate(-0.2 + wingFlap);
+    ctx.beginPath();
+    ctx.moveTo(0, -3);
+    ctx.lineTo(-16, -9);
+    ctx.lineTo(-12, 2);
+    ctx.lineTo(-3, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(fx + 7, fy);
+    ctx.rotate(0.2 - wingFlap);
+    ctx.beginPath();
+    ctx.moveTo(0, -3);
+    ctx.lineTo(16, -9);
+    ctx.lineTo(12, 2);
+    ctx.lineTo(3, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Sleek armored diamond chassis
+    ctx.fillStyle = '#0E7490';
+    ctx.beginPath();
+    ctx.moveTo(fx, fy - 12);
+    ctx.lineTo(fx + 9, fy);
+    ctx.lineTo(fx, fy + 11);
+    ctx.lineTo(fx - 9, fy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing golden cyber-visor
+    ctx.fillStyle = PALETTE.runeGoal;
+    ctx.beginPath();
+    ctx.moveTo(fx - 6, fy - 3);
+    ctx.lineTo(fx, fy - 6);
+    ctx.lineTo(fx + 6, fy - 3);
+    ctx.lineTo(fx, fy - 0.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Orbiting targeting reticle ring
+    ctx.strokeStyle = PALETTE.runeContextGlow;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(fx + 13, fy - 8, 4.5, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (f.id === 'ward_golem') {
+    // Obsidian-Rose Sentinel Ward: floating angular pauldrons + dark core + rose-berry ⬡ rune
+    ctx.fillStyle = PALETTE.golemShoulder;
+    ctx.strokeStyle = PALETTE.void;
+    ctx.lineWidth = 2.2;
+
+    // Left & right angular floating pauldrons
+    ctx.beginPath();
+    ctx.moveTo(fx - 18, fy - 5);
+    ctx.lineTo(fx - 11, fy - 11);
+    ctx.lineTo(fx - 9, fy + 6);
+    ctx.lineTo(fx - 16, fy + 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(fx + 18, fy - 5);
+    ctx.lineTo(fx + 11, fy - 11);
+    ctx.lineTo(fx + 9, fy + 6);
+    ctx.lineTo(fx + 16, fy + 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Armored hexagonal obsidian body
+    ctx.fillStyle = PALETTE.golemBody;
+    ctx.beginPath();
+    ctx.moveTo(fx - 10, fy - 13);
+    ctx.lineTo(fx + 10, fy - 13);
+    ctx.lineTo(fx + 12, fy + 3);
+    ctx.lineTo(fx + 6, fy + 13);
+    ctx.lineTo(fx - 6, fy + 13);
+    ctx.lineTo(fx - 12, fy + 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing visor slit
+    ctx.fillStyle = PALETTE.runeConstraintsGlow;
+    ctx.fillRect(fx - 6, fy - 9, 12, 2.6);
+
+    // Rose-berry hex rune on chest
+    drawRuneShape(ctx, 'constraints', fx, fy + 3, 6, true, true);
+
+    // Active Guardrail Barrier Arc (or backwards when misbehaving)
+    if (f.state === 'ACTING' || f.state === 'SYNERGY_LINK' || f.state === 'MISBEHAVING') {
+      const baseAngle = f.shieldAngle ?? 0;
+      const angle = f.state === 'MISBEHAVING' ? baseAngle + Math.PI : baseAngle;
+      ctx.save();
+      ctx.strokeStyle = f.state === 'MISBEHAVING' ? PALETTE.feedbackMiscast : PALETTE.runeConstraints;
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(fx, fy, 25, angle - Math.PI / 3, angle + Math.PI / 3);
+      ctx.stroke();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 25, angle - Math.PI / 4, angle + Math.PI / 4);
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else {
+    // Emerald Truth-Prism Critic: octahedral crystal + twin gold orbital rings + truth eye
+    const puffScale = f.state === 'MISBEHAVING' ? 1.3 : 1;
+    ctx.save();
+    ctx.translate(fx, fy);
+    ctx.scale(puffScale, puffScale);
+
+    // Rotating gold scholar orbital ring
+    ctx.save();
+    if (!reducedMotion) ctx.rotate(time * 1.8);
+    ctx.strokeStyle = PALETTE.runeGoal;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 16, 6, 0.45, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Outer faceted emerald octahedron
+    ctx.fillStyle = PALETTE.runeVerification;
+    ctx.strokeStyle = PALETTE.void;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(0, -15);
+    ctx.lineTo(11, 0);
+    ctx.lineTo(0, 15);
+    ctx.lineTo(-11, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Cel dark facet on right side
+    ctx.fillStyle = 'rgba(6, 78, 59, 0.35)';
+    ctx.beginPath();
+    ctx.moveTo(0, -14);
+    ctx.lineTo(10, 0);
+    ctx.lineTo(0, 14);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bright inner truth-eye core
+    ctx.fillStyle = PALETTE.runeVerificationGlow;
+    ctx.beginPath();
+    ctx.moveTo(0, -6);
+    ctx.lineTo(5, 0);
+    ctx.lineTo(0, 6);
+    ctx.lineTo(-5, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = PALETTE.void;
+    ctx.beginPath();
+    ctx.arc(0, 0, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  // Callout tag
+  if (f.callout) {
+    const badgeColor =
+      f.state === 'MISBEHAVING'
+        ? PALETTE.feedbackMiscast
+        : f.id === 'scout_sprite'
+          ? PALETTE.runeContext
+          : f.id === 'ward_golem'
+            ? PALETTE.runeConstraints
+            : PALETTE.runeVerification;
+    drawMicroCallout(ctx, fx, fy - 29, f.callout, badgeColor);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * 5. Angular Horned Glitch-Wraiths & Shadowless Holographic Mirage Decoys
+ */
+export function drawImp(
+  ctx: CanvasRenderingContext2D,
+  imp: ImpRenderState,
+  time: number,
+  reducedMotion: boolean
+): void {
+  ctx.save();
+
+  // Real Glitch-Wraiths cast a crisp ground shadow; Mirages cast ZERO shadow!
+  if (!imp.isMirage) {
+    drawGroundShadow(ctx, imp.x, imp.y + imp.r + 3, imp.r * 0.92, imp.r * 0.44);
+  }
+
+  const floatY = reducedMotion ? 0 : -Math.abs(Math.sin(time * 4.5 + imp.phase)) * 5.5;
+  const poofScale = imp.poofTimer > 0 ? 1 + (1 - imp.poofTimer / 0.14) * 0.3 : 1;
+  const glitchJitter =
+    imp.isMirage && !reducedMotion && Math.sin(time * 18 + imp.phase) > 0.88 ? 2.2 : 0;
+
+  ctx.translate(imp.x + glitchJitter, imp.y + floatY);
+  ctx.scale(poofScale, poofScale);
+
+  if (imp.isMirage) {
+    ctx.globalAlpha = 0.68 + (reducedMotion ? 0 : 0.14 * Math.sin(time * 9 + imp.phase));
+  }
+
+  const r = imp.r;
+
+  // Curved angular obsidian horns
+  ctx.fillStyle = imp.isMirage ? PALETTE.runeContext : PALETTE.obsidian;
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(-8, -r * 0.65);
+  ctx.lineTo(-17, -r * 1.25);
+  ctx.lineTo(-3, -r * 0.9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(8, -r * 0.65);
+  ctx.lineTo(17, -r * 1.25);
+  ctx.lineTo(3, -r * 0.9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Angular Glitch-Wraith Cloak / Armored Silhouette
+  ctx.fillStyle = imp.hitFlash > 0 ? '#FFFFFF' : imp.isMirage ? '#38BDF8' : PALETTE.impBodyA;
+  ctx.strokeStyle = imp.isMirage ? PALETTE.runeContextGlow : PALETTE.void;
+  ctx.lineWidth = 2.5;
+  if (imp.isMirage) ctx.setLineDash([5, 3]);
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 1.05);
+  ctx.lineTo(r * 0.95, -r * 0.25);
+  ctx.lineTo(r * 0.78, r * 0.95);
+  ctx.lineTo(r * 0.28, r * 0.65);
+  ctx.lineTo(0, r * 1.05);
+  ctx.lineTo(-r * 0.28, r * 0.65);
+  ctx.lineTo(-r * 0.78, r * 0.95);
+  ctx.lineTo(-r * 0.95, -r * 0.25);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Cel-shaded inner shadow mantle
+  if (imp.hitFlash <= 0) {
+    ctx.fillStyle = imp.isMirage ? 'rgba(13, 17, 36, 0.35)' : PALETTE.impBodyB;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.85);
+    ctx.lineTo(r * 0.72, -r * 0.2);
+    ctx.lineTo(r * 0.55, r * 0.72);
+    ctx.lineTo(0, r * 0.45);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Sharp glowing slit eyes
+  ctx.fillStyle = imp.isMirage ? '#FFFFFF' : PALETTE.runeGoal;
+  ctx.beginPath();
+  ctx.moveTo(-9, -4);
+  ctx.lineTo(-2.5, -1.5);
+  ctx.lineTo(-8, 1);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(9, -4);
+  ctx.lineTo(2.5, -1.5);
+  ctx.lineTo(8, 1);
+  ctx.closePath();
+  ctx.fill();
+
+  // Holographic scanlines overlay for Mirage Decoys
+  if (imp.isMirage) {
+    drawHoloScanlines(ctx, -r, -r, r * 2, r * 2.1, time, reducedMotion);
+  }
+
+  // Glitch "?" sigil floating above
+  ctx.font = '800 13px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 3;
+  ctx.strokeText('?', 0, -r - 12);
+  ctx.fillStyle = imp.isMirage ? PALETTE.runeContextGlow : PALETTE.runeGoal;
+  ctx.fillText('?', 0, -r - 12);
+
+  // Scout Weak-Spot spinning reticle
+  if (imp.weakSpotMarked) {
+    ctx.save();
+    if (!reducedMotion) ctx.rotate(time * 3);
+    ctx.strokeStyle = PALETTE.runeContext;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.arc(0, 0, imp.r + 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Critic Verified badge
+  if (imp.verified) {
+    ctx.font = '800 13px Inter, system-ui, sans-serif';
+    ctx.strokeStyle = PALETTE.void;
+    ctx.lineWidth = 3;
+    const badge = imp.isMirage ? '✗ FAKE' : '✓';
+    ctx.strokeText(badge, 20, -18);
+    ctx.fillStyle = imp.isMirage ? PALETTE.feedbackMiscast : PALETTE.runeVerification;
+    ctx.fillText(badge, 20, -18);
+  }
+
+  // Resolve bar (only for real wraiths if chipped)
+  if (!imp.isMirage && imp.hp < imp.maxHp && imp.hp > 0) {
+    const bw = 36;
+    ctx.fillStyle = PALETTE.void;
+    ctx.fillRect(-bw / 2, imp.r + 8, bw, 6);
+    ctx.fillStyle = PALETTE.meterResolve;
+    ctx.fillRect(-bw / 2 + 1, imp.r + 9, (bw - 2) * Math.max(0, imp.hp / imp.maxHp), 4);
+  }
+
+  if (imp.callout) {
+    drawMicroCallout(ctx, 0, -r - 30, imp.callout, PALETTE.runeGoalGlow);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * 6. Armored 3-Headed Astral Serpent-Hydra (shrinks into sleek Spirit-Wyrm when tamed)
+ */
+export function drawHydra(
+  ctx: CanvasRenderingContext2D,
+  hydra: HydraRenderState,
+  time: number,
+  reducedMotion: boolean
+): void {
+  ctx.save();
+
+  if (hydra.tamed) {
+    // Sleek coiled Astral Spirit-Wyrm floating over a luminous star-ring
+    const scale = 1 - Math.min(1, hydra.tameAnimProgress) * 0.45;
+    const floatY = reducedMotion ? 0 : Math.sin(time * 2.8) * 5;
+    ctx.translate(hydra.x, hydra.y + 8 + floatY);
+    ctx.scale(scale, scale);
+
+    // Luminous astral halo cushion
+    ctx.fillStyle = 'rgba(16, 232, 160, 0.2)';
+    ctx.strokeStyle = PALETTE.runeVerification;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 16, 54, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Sleek coiled Spirit-Wyrm body
+    ctx.fillStyle = PALETTE.hydraBelly;
+    ctx.strokeStyle = PALETTE.void;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(-42, 4);
+    ctx.quadraticCurveTo(-24, -22, 0, -16);
+    ctx.quadraticCurveTo(28, -22, 40, 2);
+    ctx.quadraticCurveTo(22, 18, 0, 14);
+    ctx.quadraticCurveTo(-24, 18, -42, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Luminous dorsal spirit-fins
+    ctx.fillStyle = PALETTE.runeContextGlow;
+    ctx.beginPath();
+    ctx.moveTo(-14, -14);
+    ctx.lineTo(-6, -24);
+    ctx.lineTo(2, -15);
+    ctx.lineTo(10, -24);
+    ctx.lineTo(18, -14);
+    ctx.closePath();
+    ctx.fill();
+
+    // Calm glowing spirit eyes
+    ctx.strokeStyle = PALETTE.runeGoalGlow;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(-10, -2, 5, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.arc(10, -2, 5, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+
+    const zFloat = reducedMotion ? 0 : Math.sin(time * 2.5) * 6;
+    drawMicroCallout(ctx, 24, -38 + zFloat, 'SPIRIT WYRM TAMED!', PALETTE.runeVerificationGlow);
+    ctx.restore();
+    return;
+  }
+
+  // Active Armored Astral Serpent-Hydra Boss
+  // Crimson-magenta astral energy vortex beneath body
+  const auraPulse = reducedMotion ? 1 : 0.94 + 0.06 * Math.sin(time * 3.2);
+  ctx.fillStyle = 'rgba(192, 38, 211, 0.22)';
+  ctx.beginPath();
+  ctx.ellipse(hydra.x, hydra.y + 34, 78 * auraPulse, 28 * auraPulse, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  drawGroundShadow(ctx, hydra.x, hydra.y + 44, 66, 22);
+
+  // Armored Obsidian-Violet Carapace Body
+  ctx.fillStyle = hydra.hitFlash > 0 ? '#FFFFFF' : PALETTE.hydraBody;
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(hydra.x - 52, hydra.y + 18);
+  ctx.lineTo(hydra.x - 40, hydra.y - 18);
+  ctx.lineTo(hydra.x, hydra.y - 28);
+  ctx.lineTo(hydra.x + 40, hydra.y - 18);
+  ctx.lineTo(hydra.x + 52, hydra.y + 18);
+  ctx.lineTo(hydra.x + 28, hydra.y + 42);
+  ctx.lineTo(hydra.x - 28, hydra.y + 42);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Layered crimson-magenta chest armor plates
+  if (hydra.hitFlash <= 0) {
+    ctx.fillStyle = PALETTE.bossCrimson;
+    ctx.beginPath();
+    ctx.moveTo(hydra.x - 26, hydra.y + 2);
+    ctx.lineTo(hydra.x, hydra.y - 12);
+    ctx.lineTo(hydra.x + 26, hydra.y + 2);
+    ctx.lineTo(hydra.x + 18, hydra.y + 30);
+    ctx.lineTo(hydra.x, hydra.y + 36);
+    ctx.lineTo(hydra.x - 18, hydra.y + 30);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing core diamond
+    ctx.fillStyle = PALETTE.runeGoal;
+    ctx.beginPath();
+    ctx.moveTo(hydra.x, hydra.y - 2);
+    ctx.lineTo(hydra.x + 9, hydra.y + 10);
+    ctx.lineTo(hydra.x, hydra.y + 22);
+    ctx.lineTo(hydra.x - 9, hydra.y + 10);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 3 Sinusoidal Armored Serpent Necks + Fierce Angular Heads
+  for (let i = 0; i < hydra.heads.length; i++) {
+    const head = hydra.heads[i];
+    if (head.miragePopped) continue;
+
+    ctx.save();
+    if (!head.isReal) {
+      ctx.globalAlpha = 0.68 + (reducedMotion ? 0 : 0.14 * Math.sin(time * 8 + i * 2));
+    }
+
+    // Real head casts a ground shadow; Mirage heads cast ZERO shadow!
+    if (head.isReal) {
+      drawGroundShadow(ctx, head.x, head.y + 56, 22, 9);
+    }
+
+    // Sinusoidal armored neck
+    const ctrlX = (hydra.x + head.x) / 2 + Math.sin(time * 2.6 + i * 2) * 18;
+    const ctrlY = (hydra.y + head.y) / 2 + 10;
+
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = PALETTE.void;
+    ctx.lineWidth = 19;
+    ctx.beginPath();
+    ctx.moveTo(hydra.x + (i - 1) * 18, hydra.y - 10);
+    ctx.quadraticCurveTo(ctrlX, ctrlY, head.x, head.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = head.isReal ? PALETTE.hydraNeck : '#4F46E5';
+    ctx.lineWidth = 13;
+    ctx.stroke();
+
+    // Crimson spine ridge along neck
+    ctx.strokeStyle = head.isReal ? PALETTE.bossMagenta : PALETTE.runeContext;
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([6, 8]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Breath telegraph cone on Real Head
+    if (head.telegraphProgress > 0) {
+      ctx.save();
+      ctx.fillStyle = `rgba(225, 29, 72, ${0.14 + head.telegraphProgress * 0.26})`;
+      ctx.strokeStyle = PALETTE.bossCrimson;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(head.x, head.y);
+      ctx.arc(head.x, head.y, 260, Math.PI - 0.42, Math.PI + 0.42);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Fierce Angular Draconic Head Silhouette
+    ctx.fillStyle = hydra.hitFlash > 0 ? '#FFFFFF' : head.isReal ? '#581C87' : '#312E81';
+    ctx.strokeStyle = head.isReal ? PALETTE.void : PALETTE.runeContextGlow;
+    ctx.lineWidth = 2.6;
+    if (!head.isReal) ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(head.x - 24, head.y + 4); // Snout pointing left toward player
+    ctx.lineTo(head.x - 14, head.y - 18);
+    ctx.lineTo(head.x + 12, head.y - 20);
+    ctx.lineTo(head.x + 22, head.y - 4);
+    ctx.lineTo(head.x + 14, head.y + 18);
+    ctx.lineTo(head.x - 12, head.y + 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Swept obsidian back-horns
+    ctx.fillStyle = PALETTE.obsidian;
+    ctx.strokeStyle = PALETTE.void;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(head.x + 6, head.y - 16);
+    ctx.lineTo(head.x + 24, head.y - 28);
+    ctx.lineTo(head.x + 18, head.y - 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing draconic eyes
+    ctx.fillStyle = head.isReal ? PALETTE.bossCrimson : PALETTE.runeContextGlow;
+    ctx.beginPath();
+    ctx.moveTo(head.x - 12, head.y - 6);
+    ctx.lineTo(head.x - 3, head.y - 9);
+    ctx.lineTo(head.x - 4, head.y - 2);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = PALETTE.runeGoalGlow;
+    ctx.beginPath();
+    ctx.arc(head.x - 6, head.y - 5.5, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head-specific armored insignia
+    if (head.id === 'tall_tale') {
+      // Spiked astral gold crown
+      ctx.fillStyle = PALETTE.runeGoal;
+      ctx.strokeStyle = PALETTE.void;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(head.x - 10, head.y - 19);
+      ctx.lineTo(head.x - 12, head.y - 33);
+      ctx.lineTo(head.x - 3, head.y - 24);
+      ctx.lineTo(head.x + 3, head.y - 35);
+      ctx.lineTo(head.x + 9, head.y - 24);
+      ctx.lineTo(head.x + 14, head.y - 30);
+      ctx.lineTo(head.x + 10, head.y - 19);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (head.id === 'mirage') {
+      // Glowing cyan cyber-visor optics
+      ctx.strokeStyle = PALETTE.runeContext;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(head.x - 16, head.y - 11, 20, 10, 4);
+      ctx.stroke();
+    } else {
+      // Crimson-rose rune collar
+      ctx.fillStyle = PALETTE.runeConstraints;
+      ctx.strokeStyle = PALETTE.void;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(head.x - 10, head.y + 15);
+      ctx.lineTo(head.x + 12, head.y + 15);
+      ctx.lineTo(head.x + 16, head.y + 22);
+      ctx.lineTo(head.x - 14, head.y + 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Holographic scanlines on Mirage heads
+    if (!head.isReal) {
+      drawHoloScanlines(ctx, head.x - 24, head.y - 24, 48, 46, time, reducedMotion);
+    }
+
+    // Real Core verified halo + weakness tag
+    if (head.isReal && head.verified) {
+      ctx.strokeStyle = PALETTE.runeVerification;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, 31, 0, Math.PI * 2);
+      ctx.stroke();
+      drawMicroCallout(
+        ctx,
+        head.x,
+        head.y - 46,
+        `✓ REAL CORE (${head.weaknessElement})`,
+        PALETTE.runeVerificationGlow
+      );
+    } else if (head.callout) {
+      drawMicroCallout(ctx, head.x, head.y - 44, head.callout, PALETTE.textSecondary);
+    }
+
+    ctx.restore();
+  }
+
+  ctx.restore();
+}

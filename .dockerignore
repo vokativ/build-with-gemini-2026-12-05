@@ -1,0 +1,10 @@
+node_modules
+dist
+research
+.git
+.gitignore
+.env
+.env.*
+*.log
+.DS_Store
+infra

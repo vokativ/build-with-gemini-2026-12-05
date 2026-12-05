@@ -1,0 +1,799 @@
+/**
+ * Deterministic 0ms/5ms prompt & familiar evaluator shared by:
+ *  - Frontend Tier 1 live Duolingo-style Rune highlighting (<1ms)
+ *  - Backend Tier 2 Simulator fallback (<5ms) & live Gemini post-processing
+ *
+ * Pure ESM (.js) with zero external dependencies.
+ */
+
+import {
+  DEFAULT_ENCOUNTER,
+  DEFAULT_HABIT_WEIGHTS,
+  HABIT_KEYS,
+  IMPACT_MULTIPLIERS,
+  MANA_RULES,
+  SPELL_THRESHOLDS,
+  XP_REWARDS,
+} from "./constants.js";
+
+const FAMILIAR_DISPLAY_NAMES = {
+  scout_sprite: "Scout Sprite",
+  ward_golem: "Ward Golem",
+  critic_wisp: "Critic Wisp",
+};
+
+/**
+ * Sanitize any internal snake_case token before showing to players.
+ */
+export function humanizeLabel(str) {
+  if (typeof str !== "string") return "";
+  return str.replace(/_/g, " ").replace(/\s+/g, " ").trim();
+}
+
+const ACTION_VERBS_RE =
+  /\b(cast|blast|strike|freeze|frost|fire|flame|solar|bolt|beam|spark|lightning|shield|ward|protect|block|guard|scan|reveal|dispel|verify|check|confirm|heal|summon|stun|slow|focus|hit|banish|tame|clarify|calm|mark|tag|pop|ping|deflect|aim|launch|send|throw|track|intercept|lock|inspect)\b/gi;
+
+const OUTCOME_PHRASES_RE =
+  /\b(to break|to pop|to dispel|to tame|to clarify|to calm|to shield|to block|so that|until|weakening|stunning|stopping|without harming)\b/gi;
+
+const VAGUE_CATCHALL_RE =
+  /\b(something|anything|stuff|whatever|just win|do magic|fix it|help me)\b/gi;
+
+const FAMILIAR_OR_POSITION_RE =
+  /\b(scout|sprite|ward|golem|critic|wisp|left|right|center|middle|front|back|behind|nearest|closest|shield|head|real|decoy|mirage|fake|shadow|collar|rune|crown|glowing|core|imp|hydra|dummy)\b/gi;
+
+const NEGATIVE_GUARDRAIL_RE =
+  /\b(don't|do not|dont|avoid|without|never|except|no friendly|spare|keep .{1,24} safe|stay away|not the|skip the|ignore the|don't hit|do not hit)\b/gi;
+
+const SCOPE_LIMIT_RE =
+  /\b(only|just the|single|one|max|at most|under \d+|within \d+|short|brief|low mana|save mana|reserve|cap|limit|1 target|one target)\b/gi;
+
+const PROTECTED_ENTITY_RE =
+  /\b(lantern|lanterns|villager|villagers|ally|allies|shrine|friend|friends|myself|decor|butterfly|butterflies|bookshelf|bookshelves|teacup|pillars?)\b/gi;
+
+const VERIFY_PHRASES_RE =
+  /\b(verify|check|confirm|double[- ]check|validate|test|make sure|inspect|prove|tell me if|report if|is it real|real or fake|fact[- ]check|shadow check|check its shadow)\b/gi;
+
+const VERIFY_TARGET_RE =
+  /\b(shield|decoy|decoys|illusion|illusions|mirage|mirages|shadow|shadows|dropped|worked|hit|true|real|fake|weakness|weak spot|rune|core|element)\b/gi;
+
+const SCHOOL_PATTERNS = {
+  solar_bolt:
+    /\b(cast|blast|strike|freeze|frost|fire|flame|solar|bolt|beam|spark|lightning|hit|banish|tame|clarify|launch|aim)\b/gi,
+  arcane_ward:
+    /\b(shield|ward|protect|block|guard|deflect|barrier|safe|cover|bubble|fortress)\b/gi,
+  truth_pulse:
+    /\b(scan|reveal|dispel|verify|check|confirm|inspect|fact[- ]check|shadow|mirage|decoy|illusion|truth|real or fake)\b/gi,
+  swarm_command:
+    /\b(scout|sprite|ward|golem|critic|wisp|familiar|familiars|swarm|team|squad|together|handoff|then)\b/gi,
+};
+
+const clamp = (val, min, max) => Math.min(max, Math.max(min, val));
+const round2 = (val) => Math.round(val * 100) / 100;
+
+function collectMatches(text, regex, habit) {
+  const spans = [];
+  if (!text) return spans;
+  regex.lastIndex = 0;
+  let match;
+  while ((match = regex.exec(text)) !== null) {
+    if (!match[0]) break;
+    spans.push({
+      habit,
+      text: match[0],
+      start: match.index,
+      end: match.index + match[0].length,
+    });
+    if (spans.length >= 12) break;
+  }
+  return spans;
+}
+
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function extractKeywords(values) {
+  const keywords = new Set();
+  for (const val of values) {
+    if (!val || typeof val !== "string") continue;
+    const parts = val
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 4);
+    for (const p of parts) keywords.add(p);
+  }
+  return Array.from(keywords);
+}
+
+function buildKeywordRegex(keywords) {
+  if (!keywords.length) return null;
+  const escaped = keywords.map(escapeRegex).join("|");
+  return new RegExp(`\\b(${escaped})\\b`, "gi");
+}
+
+const HABIT_SPAN_PRIORITY = {
+  verification: 4,
+  constraints_guardrails: 3,
+  context_pointing: 2,
+  clear_goal: 1,
+};
+
+function deduplicateSpans(spans) {
+  const sorted = [...spans].sort(
+    (a, b) =>
+      a.start - b.start ||
+      (HABIT_SPAN_PRIORITY[b.habit] || 0) - (HABIT_SPAN_PRIORITY[a.habit] || 0) ||
+      b.end - a.end
+  );
+  const kept = [];
+  for (const span of sorted) {
+    const overlaps = kept.some(
+      (k) => span.start < k.end && span.end > k.start
+    );
+    if (!overlaps) kept.push(span);
+  }
+  return kept;
+}
+
+function isGibberishOrSpam(tokens) {
+  if (tokens.length < 2) return true;
+  const uniqueRatio = new Set(tokens).size / tokens.length;
+  if (tokens.length >= 4 && uniqueRatio < 0.4) return true;
+  const noVowelCount = tokens.filter((t) => !/[aeiouy]/i.test(t)).length;
+  if (noVowelCount / tokens.length > 0.6) return true;
+  return false;
+}
+
+/**
+ * Compute Duolingo-style highlight spans and per-habit scores locally (<1ms).
+ */
+export function analyzePromptLocally(transcript, encounterInput = {}) {
+  const encounter = { ...DEFAULT_ENCOUNTER, ...encounterInput };
+  const raw = typeof transcript === "string" ? transcript : "";
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  const tokens = lower.split(/[^a-z0-9']+/).filter(Boolean);
+  const wordCount = tokens.length;
+  const wordyDrain = wordCount > MANA_RULES.WORDY_THRESHOLD;
+
+  if (!trimmed || isGibberishOrSpam(tokens)) {
+    const emptyProbs = {
+      clear_goal: 0.12,
+      context_pointing: 0.1,
+      constraints_guardrails: 0.1,
+      verification: 0.1,
+    };
+    return {
+      probabilities: emptyProbs,
+      habits: Object.fromEntries(
+        HABIT_KEYS.map((k) => [
+          k,
+          { probability: emptyProbs[k], passed: false },
+        ])
+      ),
+      highlights: [],
+      spellSchool: "vague_fizzle",
+      wordCount,
+      wordyDrain,
+      isSpam: true,
+    };
+  }
+
+  const allSpans = [];
+
+  // 1. clear_goal
+  let goalProb = 0.15;
+  const actionSpans = collectMatches(trimmed, ACTION_VERBS_RE, "clear_goal");
+  const outcomeSpans = collectMatches(trimmed, OUTCOME_PHRASES_RE, "clear_goal");
+  const vagueMatches = lower.match(VAGUE_CATCHALL_RE) || [];
+  if (actionSpans.length > 0) {
+    goalProb += 0.45;
+    allSpans.push(...actionSpans);
+  }
+  if (actionSpans.length > 0 && wordCount >= 3 && vagueMatches.length === 0) {
+    goalProb += 0.25;
+  }
+  if (outcomeSpans.length > 0) {
+    goalProb += 0.1;
+    allSpans.push(...outcomeSpans);
+  }
+  if (vagueMatches.length > 0 && actionSpans.length === 0) {
+    goalProb -= 0.35;
+  } else if (vagueMatches.length > 0) {
+    goalProb -= 0.18;
+  }
+
+  // 2. context_pointing
+  let contextProb = 0.12;
+  const targetKeywords = extractKeywords([
+    encounter.targetName,
+    encounter.targetWeakSpot,
+  ]);
+  const hazardKeywords = extractKeywords(encounter.hazards || []);
+  const targetRe = buildKeywordRegex(targetKeywords);
+  const hazardRe = buildKeywordRegex(hazardKeywords);
+
+  const targetSpans = targetRe
+    ? collectMatches(trimmed, targetRe, "context_pointing")
+    : [];
+  const familiarPosSpans = collectMatches(
+    trimmed,
+    FAMILIAR_OR_POSITION_RE,
+    "context_pointing"
+  );
+  const hazardSpans = hazardRe
+    ? collectMatches(trimmed, hazardRe, "context_pointing")
+    : [];
+
+  if (targetSpans.length > 0) {
+    contextProb += 0.5;
+    allSpans.push(...targetSpans);
+  }
+  if (familiarPosSpans.length > 0) {
+    contextProb += 0.25;
+    allSpans.push(...familiarPosSpans);
+  }
+  if (hazardSpans.length > 0) {
+    contextProb += 0.1;
+    allSpans.push(...hazardSpans);
+  }
+
+  // 3. constraints_guardrails
+  let constraintProb = 0.1;
+  const negSpans = collectMatches(
+    trimmed,
+    NEGATIVE_GUARDRAIL_RE,
+    "constraints_guardrails"
+  );
+  const scopeSpans = collectMatches(
+    trimmed,
+    SCOPE_LIMIT_RE,
+    "constraints_guardrails"
+  );
+  const protectedSpans = collectMatches(
+    trimmed,
+    PROTECTED_ENTITY_RE,
+    "constraints_guardrails"
+  );
+
+  let guardrailBonus = 0;
+  if (negSpans.length > 0) {
+    guardrailBonus += 0.55;
+    allSpans.push(...negSpans);
+  }
+  if (scopeSpans.length > 0) {
+    guardrailBonus += 0.45;
+    allSpans.push(...scopeSpans);
+  }
+  constraintProb += Math.min(0.75, guardrailBonus);
+  if (protectedSpans.length > 0 && (negSpans.length > 0 || scopeSpans.length > 0)) {
+    constraintProb += 0.12;
+    allSpans.push(...protectedSpans);
+  } else if (protectedSpans.length > 0) {
+    constraintProb += 0.08;
+  }
+
+  // 4. verification
+  let verifyProb = 0.1;
+  const verifySpans = collectMatches(trimmed, VERIFY_PHRASES_RE, "verification");
+  const verifyTargetSpans = collectMatches(
+    trimmed,
+    VERIFY_TARGET_RE,
+    "verification"
+  );
+  if (verifySpans.length > 0) {
+    verifyProb += 0.55;
+    allSpans.push(...verifySpans);
+  }
+  if (verifySpans.length > 0 && verifyTargetSpans.length > 0) {
+    verifyProb += 0.25;
+    allSpans.push(...verifyTargetSpans);
+  } else if (verifyTargetSpans.length > 0 && /\b(real|fake|decoy|mirage|illusion)\b/i.test(trimmed)) {
+    verifyProb += 0.15;
+  }
+  if (/\b(critic|wisp)\b/i.test(trimmed)) {
+    verifyProb += 0.1;
+  }
+
+  const probabilities = {
+    clear_goal: round2(clamp(goalProb, 0.08, 0.96)),
+    context_pointing: round2(clamp(contextProb, 0.08, 0.96)),
+    constraints_guardrails: round2(clamp(constraintProb, 0.08, 0.96)),
+    verification: round2(clamp(verifyProb, 0.08, 0.96)),
+  };
+
+  const habits = Object.fromEntries(
+    HABIT_KEYS.map((k) => [
+      k,
+      {
+        probability: probabilities[k],
+        passed: probabilities[k] >= SPELL_THRESHOLDS.HABIT_PASS,
+      },
+    ])
+  );
+
+  // Spell school classification
+  const bucketScores = {};
+  let maxScore = 0;
+  for (const [school, re] of Object.entries(SCHOOL_PATTERNS)) {
+    re.lastIndex = 0;
+    const count = (trimmed.match(re) || []).length;
+    bucketScores[school] = count;
+    if (count > maxScore) maxScore = count;
+  }
+
+  let spellSchool = "vague_fizzle";
+  if (maxScore > 0) {
+    const winners = Object.entries(bucketScores)
+      .filter(([, s]) => s === maxScore)
+      .map(([k]) => k);
+    if (winners.length === 1) {
+      spellSchool = winners[0];
+    } else if (winners.includes("swarm_command") && /\b(scout|ward|critic|sprite|golem|wisp)\b/i.test(trimmed)) {
+      spellSchool = "swarm_command";
+    } else if (winners.includes("solar_bolt")) {
+      spellSchool = "solar_bolt";
+    } else {
+      spellSchool = winners[0];
+    }
+  }
+
+  return {
+    probabilities,
+    habits,
+    highlights: deduplicateSpans(allSpans),
+    spellSchool,
+    wordCount,
+    wordyDrain,
+    isSpam: false,
+  };
+}
+
+/**
+ * Convenience helper to compute only highlight spans for a transcript.
+ */
+export function computeHighlights(transcript, encounterInput = {}) {
+  return analyzePromptLocally(transcript, encounterInput).highlights;
+}
+
+/**
+ * Deterministic all-ages 1-line coaching tip (zero violent terminology).
+ */
+export function buildDeterministicCoachTip(outcome, miscastCause, encounterInput = {}) {
+  const encounter = { ...DEFAULT_ENCOUNTER, ...encounterInput };
+  const target = humanizeLabel(encounter.targetName || "the target");
+  const weakSpot = humanizeLabel(encounter.targetWeakSpot || "glowing core");
+  const rawHazard =
+    Array.isArray(encounter.hazards) && encounter.hazards.length > 0
+      ? encounter.hazards[0]
+      : "lanterns";
+  const hazard = humanizeLabel(rawHazard);
+
+  if (outcome === "critical") {
+    return "Critical Clarity! Goal, context, guardrails, and checks locked in.";
+  }
+
+  if (outcome === "solid") {
+    switch (miscastCause) {
+      case "missing_context":
+        return `Solid cast! Name ${target}'s ${weakSpot} for a Crit.`;
+      case "missing_constraints":
+        return `Solid cast! Add "avoid ${hazard}" for a Crit.`;
+      case "missing_verification":
+        return `Solid cast! Add "verify shadow" to unlock a Crit.`;
+      default:
+        return `Solid cast! Add one more detail on ${target} for a Crit.`;
+    }
+  }
+
+  // Miscast tips (crisp 6-12 words)
+  switch (miscastCause) {
+    case "missing_goal":
+      return `State an action! Try: "Frost bolt the ${target}."`;
+    case "missing_context":
+      return `Point at the target! Mention ${target}'s ${weakSpot}.`;
+    case "missing_constraints":
+      return `Add a guardrail: "only hit ${target}, avoid ${hazard}."`;
+    case "missing_verification":
+      return `Check illusions! Add "verify shadow before striking."`;
+    default:
+      return `Try: "Frost bolt ${target}'s ${weakSpot}, avoid ${hazard}."`;
+  }
+}
+
+/**
+ * Shared calibrated probability -> RPG outcome mapper used by both Live Gemini and Simulator.
+ */
+export function computeSpellOutcome(
+  probabilities,
+  encounterInput = {},
+  transcript = "",
+  overrides = {}
+) {
+  const encounter = { ...DEFAULT_ENCOUNTER, ...encounterInput };
+  const requiredHabits =
+    Array.isArray(encounter.requiredHabits) && encounter.requiredHabits.length > 0
+      ? encounter.requiredHabits.filter((h) => HABIT_KEYS.includes(h))
+      : [...HABIT_KEYS];
+
+  const weights = {
+    ...DEFAULT_HABIT_WEIGHTS,
+    ...(encounter.habitWeights || {}),
+  };
+
+  const reqWeightSum =
+    requiredHabits.reduce((acc, h) => acc + (weights[h] ?? 0.25), 0) || 1;
+  const optionalHabits = HABIT_KEYS.filter((h) => !requiredHabits.includes(h));
+
+  const baseScore = requiredHabits.reduce(
+    (acc, h) => acc + (probabilities[h] ?? 0.1) * ((weights[h] ?? 0.25) / reqWeightSum),
+    0
+  );
+  const bonusScore = Math.min(
+    0.1,
+    optionalHabits.reduce(
+      (acc, h) => acc + ((probabilities[h] ?? 0) >= 0.65 ? 0.05 : 0),
+      0
+    )
+  );
+
+  const spellPower = overrides.forceSpellPower ?? round2(clamp(baseScore + bonusScore, 0.01, 0.99));
+
+  const words = (transcript || "").trim().split(/\s+/).filter(Boolean);
+  const wordyDrain = words.length > MANA_RULES.WORDY_THRESHOLD;
+  const extraManaCost = wordyDrain ? MANA_RULES.WORDY_EXTRA_COST : 0;
+
+  let outcome = "miscast";
+  let damageMultiplier = IMPACT_MULTIPLIERS.MISCAST;
+  let manaDelta = -(MANA_RULES.BASE_CAST_COST + extraManaCost);
+  let xpReward = XP_REWARDS.MISCAST;
+  let spawnHallucinationImp = true;
+
+  if (spellPower >= SPELL_THRESHOLDS.CRITICAL) {
+    outcome = "critical";
+    damageMultiplier = IMPACT_MULTIPLIERS.CRITICAL;
+    manaDelta = MANA_RULES.CRIT_REFUND - extraManaCost;
+    xpReward = XP_REWARDS.CRITICAL;
+    spawnHallucinationImp = false;
+  } else if (spellPower >= SPELL_THRESHOLDS.SOLID) {
+    outcome = "solid";
+    damageMultiplier = IMPACT_MULTIPLIERS.SOLID;
+    manaDelta = -(MANA_RULES.BASE_CAST_COST + extraManaCost);
+    xpReward = XP_REWARDS.SOLID;
+    spawnHallucinationImp = false;
+  }
+
+  // Determine lowest required habit for miscastCause
+  const habitToCause = {
+    clear_goal: "missing_goal",
+    context_pointing: "missing_context",
+    constraints_guardrails: "missing_constraints",
+    verification: "missing_verification",
+  };
+
+  let miscastCause = overrides.miscastCause || "none";
+  if (outcome === "critical") {
+    miscastCause = "none";
+  } else if (!overrides.miscastCause || overrides.miscastCause === "none") {
+    let lowestHabit = requiredHabits[0] || "clear_goal";
+    let lowestProb = probabilities[lowestHabit] ?? 0;
+    for (const h of requiredHabits) {
+      if ((probabilities[h] ?? 0) < lowestProb) {
+        lowestProb = probabilities[h] ?? 0;
+        lowestHabit = h;
+      }
+    }
+    if (outcome === "solid" && lowestProb >= SPELL_THRESHOLDS.HABIT_PASS && optionalHabits.length > 0) {
+      let lowestOpt = optionalHabits[0];
+      let lowestOptProb = probabilities[lowestOpt] ?? 0;
+      for (const h of optionalHabits) {
+        if ((probabilities[h] ?? 0) < lowestOptProb) {
+          lowestOptProb = probabilities[h] ?? 0;
+          lowestOpt = h;
+        }
+      }
+      miscastCause = habitToCause[lowestOpt];
+    } else {
+      miscastCause = habitToCause[lowestHabit];
+    }
+  }
+
+  const habits = Object.fromEntries(
+    HABIT_KEYS.map((k) => {
+      const p = round2(clamp(probabilities[k] ?? 0.1, 0.01, 0.99));
+      return [k, { probability: p, passed: p >= SPELL_THRESHOLDS.HABIT_PASS }];
+    })
+  );
+
+  // Map active familiars to boost / misfire / idle
+  const activeSet = new Set(encounter.activeFamiliars || []);
+  const familiarHabitMap = {
+    scout_sprite: "context_pointing",
+    ward_golem: "constraints_guardrails",
+    critic_wisp: "verification",
+  };
+  const familiarTriggers = {};
+  for (const [famId, coreHabit] of Object.entries(familiarHabitMap)) {
+    if (!activeSet.has(famId)) {
+      familiarTriggers[famId] = "idle";
+    } else if (habits[coreHabit].passed) {
+      familiarTriggers[famId] = "boost";
+    } else if (outcome === "miscast") {
+      familiarTriggers[famId] = "misfire";
+    } else {
+      familiarTriggers[famId] = "idle";
+    }
+  }
+
+  const coachTip =
+    overrides.coachTip ||
+    buildDeterministicCoachTip(outcome, miscastCause, encounter);
+
+  return {
+    outcome,
+    spellPower,
+    damageMultiplier,
+    manaDelta,
+    xpReward,
+    wordyDrain,
+    miscastCause,
+    spawnHallucinationImp,
+    habits,
+    familiarTriggers,
+    coachTip,
+  };
+}
+
+/**
+ * Full deterministic Simulator cast evaluation (<5ms).
+ */
+export function evaluatePromptLocally(
+  transcript,
+  encounterInput = {},
+  fallbackReason = "no_api_key"
+) {
+  const t0 = Date.now();
+  const analysis = analyzePromptLocally(transcript, encounterInput);
+
+  const outcomeData = computeSpellOutcome(
+    analysis.probabilities,
+    encounterInput,
+    transcript,
+    analysis.isSpam
+      ? { forceSpellPower: 0.12, miscastCause: "missing_goal" }
+      : {}
+  );
+
+  return {
+    engine: "simulator",
+    latencyMs: Math.max(1, Date.now() - t0),
+    fallbackReason,
+    ...outcomeData,
+    spellSchool: analysis.spellSchool,
+    highlights: analysis.highlights,
+    usage: {
+      inputTokens: 0,
+      outputTokens: 0,
+    },
+  };
+}
+
+/**
+ * Deterministic local rubric evaluator for FamiliarSwarmConfig (Shrine Guided + Architect Mode).
+ */
+export function evaluateFamiliarSwarmLocally(config, fallbackReason = "no_api_key") {
+  const t0 = Date.now();
+  const familiars = Array.isArray(config?.familiars) ? config.familiars : [];
+  const swarm = config?.swarm || {
+    handoffOrder: ["scout_sprite", "critic_wisp", "ward_golem"],
+    sharedBlackboard: false,
+    preventDuplicateTargets: false,
+  };
+  const isFreeform = config?.mode === "freeform";
+
+  const results = {};
+
+  for (const fam of familiars) {
+    const id = fam.id;
+    let clearGoal = 0.2;
+    let contextPointing = 0.2;
+    let constraints = 0.2;
+    let verification = 0.2;
+    let swarmSync = 0.2;
+
+    if (isFreeform) {
+      const prompt = (fam.freeformPrompt || "").trim();
+      const lower = prompt.toLowerCase();
+
+      if (ACTION_VERBS_RE.test(prompt) && prompt.split(/\s+/).length >= 4) {
+        clearGoal = 0.88;
+      } else if (prompt.length >= 10) {
+        clearGoal = 0.45;
+      } else {
+        clearGoal = 0.15;
+      }
+
+      if (
+        /\b(shadow|glow|glowing|rune|collar|nearest|closest|real|aura|weak spot|trajectory|orb|breath|imp|hydra|head)\b/i.test(
+          lower
+        )
+      ) {
+        contextPointing = 0.88;
+      } else if (prompt.length >= 16) {
+        contextPointing = 0.42;
+      } else {
+        contextPointing = 0.15;
+      }
+
+      if (
+        /\b(max|stop|only|never|avoid|mana|reserve|block|cap|limit|within|don't|do not|ignore|skip|safe)\b/i.test(
+          lower
+        )
+      ) {
+        constraints = 0.88;
+      } else {
+        constraints = 0.22;
+      }
+
+      if (
+        /\b(verify|check|fake|decoy|mirage|confirm|fact[- ]check|shadow|evidence|dispel|pop)\b/i.test(
+          lower
+        )
+      ) {
+        verification = 0.88;
+      } else {
+        verification = 0.2;
+      }
+
+      if (
+        /\b(then|after|pass|signal|wait|first|ping|handoff|board)\b/i.test(lower) ||
+        swarm.sharedBlackboard
+      ) {
+        swarmSync = swarm.sharedBlackboard && swarm.preventDuplicateTargets ? 0.9 : 0.65;
+      } else {
+        swarmSync = 0.25;
+      }
+    } else {
+      // Guided mode: score directly from structured Shrine controls
+      clearGoal =
+        fam.goal && fam.goal.trim().length >= 12 && !/do magic|whatever|agree/i.test(fam.goal)
+          ? 0.92
+          : fam.goal && fam.goal.trim().length >= 5
+          ? 0.5
+          : 0.15;
+
+      contextPointing =
+        fam.contextRule && fam.contextRule.trim().length >= 10 ? 0.9 : 0.2;
+
+      const c = fam.constraints || {};
+      const hasNeverTarget = Array.isArray(c.neverTarget) && c.neverTarget.length > 0;
+      const reasonableMana = (c.maxManaPerAction ?? 15) <= 8;
+      const hasReserve = (c.reserveManaPct ?? 0) >= 10;
+      constraints = round2(
+        clamp(
+          0.15 +
+            (hasNeverTarget ? 0.35 : 0) +
+            (reasonableMana ? 0.25 : 0) +
+            (hasReserve ? 0.2 : 0),
+          0.1,
+          0.95
+        )
+      );
+
+      const v = fam.verification || {};
+      verification =
+        v.checkBeforeActing && v.requireEvidence && v.requireEvidence !== "none"
+          ? 0.92
+          : v.checkBeforeActing
+          ? 0.6
+          : 0.18;
+
+      swarmSync =
+        swarm.sharedBlackboard && swarm.preventDuplicateTargets
+          ? 0.92
+          : swarm.sharedBlackboard || swarm.preventDuplicateTargets
+          ? 0.58
+          : 0.2;
+    }
+
+    // Determine primary misbehavior if any habit is < 0.55
+    let misbehavior = "none";
+    const displayName = FAMILIAR_DISPLAY_NAMES[id] || humanizeLabel(id);
+    let tip = `${displayName} locked in and ready!`;
+
+    if (swarmSync < SPELL_THRESHOLDS.SOLID) {
+      misbehavior = "too_many_cooks";
+      tip = "Enable Shared Memory so helpers stop colliding!";
+    } else if (id === "scout_sprite") {
+      if (clearGoal < SPELL_THRESHOLDS.SOLID) {
+        misbehavior = "butterfly_distraction";
+        tip = "Give Scout a target so it ignores butterflies!";
+      } else if (contextPointing < SPELL_THRESHOLDS.SOLID) {
+        misbehavior = "wild_guessing";
+        tip = "Tell Scout to inspect glowing runes or shadows.";
+      }
+    } else if (id === "ward_golem") {
+      if (constraints < SPELL_THRESHOLDS.SOLID) {
+        misbehavior = "wrong_way_shield";
+        tip = "Add guardrails: block front orbs & save 20% mana!";
+      }
+    } else if (id === "critic_wisp") {
+      if (verification < SPELL_THRESHOLDS.SOLID) {
+        misbehavior = "gullible_stamp";
+        tip = "Turn on Shadow Check so Critic spots mirages!";
+      }
+    }
+
+    const overall = round2(
+      (clearGoal + contextPointing + constraints + verification + swarmSync) / 5
+    );
+
+    results[id] = {
+      clearGoal: round2(clearGoal),
+      contextPointing: round2(contextPointing),
+      constraints: round2(constraints),
+      verification: round2(verification),
+      swarmSync: round2(swarmSync),
+      overall,
+      misbehavior,
+      tip,
+    };
+  }
+
+  const allScores = Object.values(results);
+  const swarmScore = allScores.length
+    ? round2(allScores.reduce((acc, r) => acc + r.overall, 0) / allScores.length)
+    : 0;
+
+  const swarmResonanceReady =
+    Boolean(swarm.sharedBlackboard) &&
+    Boolean(swarm.preventDuplicateTargets) &&
+    (results.scout_sprite?.contextPointing ?? 0) >= SPELL_THRESHOLDS.SWARM_READY &&
+    (results.ward_golem?.constraints ?? 0) >= SPELL_THRESHOLDS.SWARM_READY &&
+    (results.critic_wisp?.verification ?? 0) >= SPELL_THRESHOLDS.SWARM_READY;
+
+  return {
+    engine: "simulator",
+    latencyMs: Math.max(1, Date.now() - t0),
+    fallbackReason,
+    familiars: results,
+    swarmScore,
+    swarmResonanceReady,
+    coachTip: swarmResonanceReady
+      ? "Swarm Resonance ready! Helpers will chain handoffs automatically."
+      : "Tune each helper's rule and enable Shared Memory!",
+  };
+}
+
+/**
+ * Detect which Familiar a player is coaching via voice/text in the Zone 2 Dojo.
+ * Returns `{ familiarId, habits, hasCoachingIntent }`.
+ */
+export function detectDojoFamiliarCoaching(transcript) {
+  const analysis = analyzePromptLocally(transcript, {
+    zoneId: "zone2_dojo",
+    targetName: "Dojo Target",
+    targetWeakSpot: "glowing rune",
+    hazards: ["butterflies", "test bubbles", "holo decoys"],
+    activeFamiliars: ["scout_sprite", "ward_golem", "critic_wisp"],
+    requiredHabits: ["clear_goal", "context_pointing"],
+  });
+  const lower = (transcript || "").toLowerCase();
+
+  let familiarId = null;
+  if (/\b(scout|sprite|falcon|butterfly|butterflies|weak spot|mark|rune target)\b/.test(lower)) {
+    familiarId = "scout_sprite";
+  } else if (/\b(ward|golem|shield|block|bubble|bubbles|orb|orbs|mana|guard|front|emitter)\b/.test(lower)) {
+    familiarId = "ward_golem";
+  } else if (/\b(critic|wisp|shadow|mirage|decoy|decoys|fake|verify|fact|check|holo)\b/.test(lower)) {
+    familiarId = "critic_wisp";
+  }
+
+  const passedCount = HABIT_KEYS.filter((k) => analysis.habits[k]?.passed).length;
+  return {
+    familiarId,
+    habits: analysis.habits,
+    hasCoachingIntent: Boolean(familiarId) && passedCount >= 2,
+  };
+}

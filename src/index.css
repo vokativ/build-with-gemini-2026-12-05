@@ -1,0 +1,2428 @@
+/* ============================================================================
+   Genie Grimoire — Cozy Twilight Storybook Observatory Stylesheet
+   WCAG AA compliant, projector-safe desktop-first HUD, Reduced Motion aware
+   ============================================================================ */
+
+:root {
+  /* === Environment / Canvas Grounds === */
+  --bg-void:              #13172E;
+  --bg-zone1-floor:       #273054;
+  --bg-zone1-tile:        #2E3861;
+  --bg-zone2-floor:       #23344D;
+  --bg-zone2-tile:        #2B3F5C;
+  --bg-zone3-floor:       #2B254D;
+  --bg-zone3-ring:        #3B336B;
+  --env-lantern-glow:     #FDE68A;
+  --env-hedge-leaf:       #2D6A62;
+  --env-stone-wall:       #46517A;
+
+  /* === HUD Surfaces & Accessible Foregrounds === */
+  --hud-surface:          rgba(20, 24, 48, 0.88);
+  --hud-surface-solid:    #181D38;
+  --hud-surface-elevated: #232A4F;
+  --hud-surface-hover:    #2C3563;
+  --hud-border:           #4B568A;
+  --hud-border-bright:    #6E7BB8;
+  --text-primary:         #F8FAFC;
+  --text-secondary:       #CBD5E1;
+  --text-muted:           #94A3B8;
+
+  /* === 4 Colorblind-Friendly AI Habit Runes === */
+  --rune-goal:            #FBBF24;
+  --rune-goal-glow:       #FEF08A;
+  --rune-goal-bg:         rgba(251, 191, 36, 0.16);
+  --rune-context:         #38BDF8;
+  --rune-context-glow:    #BAE6FD;
+  --rune-context-bg:      rgba(56, 189, 248, 0.16);
+  --rune-constraints:     #F472B6;
+  --rune-constraints-glow:#FBCFE8;
+  --rune-constraints-bg:  rgba(244, 114, 182, 0.16);
+  --rune-verification:    #34D399;
+  --rune-verification-glow:#A7F3D0;
+  --rune-verification-bg: rgba(52, 211, 153, 0.16);
+
+  /* === RPG Meters & Feedback === */
+  --meter-resolve:        #FB7185;
+  --meter-mana:           #60A5FA;
+  --meter-xp:             #C084FC;
+  --feedback-crit:        #FDE047;
+  --feedback-solid:       #38BDF8;
+  --feedback-miscast:     #E879F9;
+
+  /* === Typography === */
+  --font-display:         'Cinzel', Georgia, serif;
+  --font-ui:              'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono:            'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* === Radii & Elevation === */
+  --radius-sm:            8px;
+  --radius-md:            12px;
+  --radius-lg:            18px;
+  --radius-pill:          9999px;
+  --shadow-hud:           0 8px 28px rgba(7, 10, 24, 0.45);
+  --shadow-modal:         0 20px 60px rgba(7, 10, 24, 0.72);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-void);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+textarea,
+button,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+input,
+textarea {
+  user-select: text;
+}
+
+/* === WCAG AA Keyboard Focus Rings === */
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--rune-goal);
+  outline-offset: 2px;
+}
+
+/* === App Shell & Canvas Stage === */
+.gg-app {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 45%, #1d2447 0%, var(--bg-void) 100%);
+}
+
+.gg-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+/* === Arcane Focus Edge Vignette (never darkens center) === */
+.gg-focus-vignette {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  opacity: 0;
+  transition: opacity 140ms ease;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(19, 23, 46, 0) 56%,
+    rgba(19, 23, 46, 0.42) 100%
+  );
+  box-shadow: inset 0 0 60px rgba(56, 189, 248, 0.16);
+}
+
+.gg-focus-vignette.is-active {
+  opacity: 1;
+}
+
+/* === Shared Frosted HUD Panel === */
+.gg-panel {
+  background: var(--hud-surface);
+  border: 1.5px solid var(--hud-border);
+  border-radius: var(--radius-md);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-hud);
+}
+
+/* === Top HUD Bar (Single Non-Wrapping 40px Row) === */
+.gg-hud-top {
+  position: fixed;
+  top: 10px;
+  left: 14px;
+  right: 14px;
+  height: 40px;
+  z-index: 25;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.gg-hud-top > * {
+  pointer-events: auto;
+}
+
+.gg-hud-left {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gg-hud-center {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+}
+
+.gg-hud-right {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Consolidated Left Capsule: ♥ 5 | MP 100 | Lv.1 */
+.gg-stat-capsule {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 9px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.gg-cap-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.gg-cap-hearts {
+  color: var(--meter-resolve);
+  font-family: var(--font-mono);
+}
+
+.gg-cap-mana {
+  color: var(--text-primary);
+}
+
+.gg-cap-lv {
+  color: #E9D5FF;
+  font-family: var(--font-mono);
+}
+
+.gg-cap-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.gg-cap-num {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  min-width: 24px;
+  text-align: right;
+}
+
+.gg-cap-bar {
+  display: inline-block;
+  width: 52px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 20, 41, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  overflow: hidden;
+}
+
+.gg-cap-bar-xp {
+  width: 38px;
+}
+
+.gg-cap-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--hud-border);
+  opacity: 0.7;
+}
+
+.gg-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  transition: width 160ms ease-out;
+}
+
+.gg-meter-fill.is-mana {
+  background: linear-gradient(90deg, #3b82f6, var(--meter-mana));
+}
+
+.gg-meter-fill.is-xp {
+  background: linear-gradient(90deg, #a855f7, var(--meter-xp));
+}
+
+/* 4-Zone Compact Switcher */
+.gg-zone-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  height: 40px;
+  padding: 4px 6px;
+  border-radius: var(--radius-pill);
+}
+
+.gg-zone-tab {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.gg-zone-tab:hover {
+  background: var(--hud-surface-elevated);
+  color: var(--text-primary);
+}
+
+.gg-zone-tab.is-active {
+  background: var(--rune-goal-bg);
+  border-color: var(--rune-goal);
+  color: var(--rune-goal-glow);
+}
+
+/* Boss Resolve Bar (docked below 40px top bar) */
+.gg-boss-bar {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 23;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: min(440px, 88vw);
+  padding: 7px 14px;
+  pointer-events: none;
+}
+
+.gg-boss-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gg-boss-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--rune-constraints-glow);
+  letter-spacing: 0.04em;
+}
+
+.gg-boss-weakness {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--rune-context-bg);
+  border: 1px solid var(--rune-context);
+  color: var(--rune-context-glow);
+}
+
+.gg-boss-crowns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--rune-goal);
+}
+
+.gg-boss-hp {
+  font-family: var(--font-mono);
+  margin-left: 4px;
+}
+
+.gg-boss-track {
+  width: 100%;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 20, 41, 0.9);
+  border: 1px solid var(--hud-border);
+  overflow: hidden;
+}
+
+.gg-boss-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #a855f7, var(--rune-constraints), var(--rune-goal));
+  transition: width 220ms ease-out;
+}
+
+/* Engine Mode Badge & Top Icon Buttons (40px height) */
+.gg-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--hud-border);
+  background: var(--hud-surface);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.gg-mode-badge:hover {
+  background: var(--hud-surface-elevated);
+  border-color: var(--hud-border-bright);
+}
+
+.gg-mode-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.gg-mode-dot.is-live {
+  background: var(--rune-verification);
+  box-shadow: 0 0 8px var(--rune-verification);
+}
+
+.gg-mode-dot.is-sim {
+  background: var(--rune-context);
+  box-shadow: 0 0 8px var(--rune-context);
+}
+
+.gg-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--hud-border);
+  background: var(--hud-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.gg-top-btn {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+}
+
+.gg-icon-btn-sm {
+  min-width: 34px;
+  min-height: 34px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+
+.gg-icon-btn:hover {
+  background: var(--hud-surface-elevated);
+  border-color: var(--hud-border-bright);
+}
+
+.gg-icon-btn.is-active {
+  background: var(--rune-context-bg);
+  border-color: var(--rune-context);
+  color: var(--rune-context-glow);
+}
+
+/* === Compact Z1 Training / Z2 Dojo Objective Card === */
+.gg-objective-card {
+  position: fixed;
+  top: 62px;
+  left: 14px;
+  z-index: 20;
+  max-width: 310px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-color: var(--rune-goal);
+}
+
+.gg-objective-card.is-dojo {
+  border-color: var(--rune-verification);
+}
+
+.gg-objective-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--rune-goal-glow);
+  letter-spacing: 0.02em;
+}
+
+.gg-objective-card.is-dojo .gg-objective-head {
+  color: var(--rune-verification-glow);
+}
+
+.gg-objective-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.gg-objective-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gg-dojo-checks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gg-dojo-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 20, 41, 0.72);
+  border: 1px solid var(--hud-border);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.gg-dojo-check.is-done {
+  background: rgba(52, 211, 153, 0.14);
+  color: var(--rune-verification-glow);
+}
+
+/* === Familiar Status Pills (Bottom-Left) === */
+.gg-familiar-dock {
+  position: fixed;
+  left: 16px;
+  bottom: 168px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.gg-familiar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--hud-surface);
+  border: 1.5px solid var(--hud-border);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: transform 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.gg-familiar-chip:hover {
+  transform: translateX(3px);
+}
+
+.gg-familiar-chip.is-locked {
+  opacity: 0.45;
+  border-style: dashed;
+}
+
+.gg-familiar-chip.is-misbehaving {
+  border-color: var(--feedback-miscast);
+  box-shadow: 0 0 12px rgba(232, 121, 249, 0.35);
+}
+
+.gg-familiar-state {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+/* === Interact Prompt Pill === */
+.gg-interact-prompt {
+  position: fixed;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--hud-surface-solid);
+  border: 1.5px solid var(--rune-goal);
+  color: var(--rune-goal-glow);
+  font-size: 13.5px;
+  font-weight: 700;
+  box-shadow: var(--shadow-hud);
+  cursor: pointer;
+}
+
+/* === Bottom HUD Stack (Caption Toast + Spell Cast Bar) === */
+.gg-bottom-stack {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 25;
+  width: min(780px, calc(100vw - 28px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.gg-bottom-stack.is-compact {
+  width: min(680px, 92vw);
+}
+
+.gg-bottom-stack > * {
+  pointer-events: auto;
+}
+
+/* === Always-On Caption Toast (Compact) === */
+.gg-caption-toast {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  background: var(--hud-surface);
+  border: 1.5px solid var(--hud-border);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-hud);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+  transition: border-color 180ms ease;
+}
+
+.gg-caption-toast.tone-crit {
+  border-color: var(--feedback-crit);
+}
+
+.gg-caption-toast.tone-solid {
+  border-color: var(--feedback-solid);
+}
+
+.gg-caption-toast.tone-miscast {
+  border-color: var(--feedback-miscast);
+}
+
+.gg-caption-speaker {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--hud-surface-elevated);
+  border: 1px solid var(--hud-border);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--rune-goal-glow);
+}
+
+.gg-caption-text {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* === Compact Combat Idle Pill (50px height) === */
+.gg-cast-compact {
+  position: relative;
+  width: min(680px, 92vw);
+  height: 50px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(20, 24, 48, 0.9);
+  border: 1.5px solid var(--hud-border-bright);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-hud);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gg-compact-mic-btn,
+.gg-compact-type-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hud-border);
+  background: var(--hud-surface-elevated);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.gg-compact-mic-btn {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: var(--rune-context-glow);
+}
+
+.gg-compact-mic-btn:hover,
+.gg-compact-type-btn:hover {
+  background: var(--hud-surface-hover);
+  border-color: var(--hud-border-bright);
+}
+
+.gg-mini-runes {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gg-mini-rune {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px dashed var(--hud-border);
+  background: rgba(15, 20, 41, 0.65);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  opacity: 0.65;
+}
+
+.gg-mini-rune.is-required {
+  opacity: 0.9;
+  border-style: solid;
+}
+
+.gg-mini-rune.rune-goal.is-required { color: var(--rune-goal); border-color: rgba(251, 191, 36, 0.6); }
+.gg-mini-rune.rune-context.is-required { color: var(--rune-context); border-color: rgba(56, 189, 248, 0.6); }
+.gg-mini-rune.rune-constraints.is-required { color: var(--rune-constraints); border-color: rgba(244, 114, 182, 0.6); }
+.gg-mini-rune.rune-verification.is-required { color: var(--rune-verification); border-color: rgba(52, 211, 153, 0.6); }
+
+.gg-mini-rune.is-lit {
+  opacity: 1;
+  color: #0f1429;
+  border-style: solid;
+}
+.gg-mini-rune.rune-goal.is-lit { background: var(--rune-goal); }
+.gg-mini-rune.rune-context.is-lit { background: var(--rune-context); }
+.gg-mini-rune.rune-constraints.is-lit { background: var(--rune-constraints); }
+.gg-mini-rune.rune-verification.is-lit { background: var(--rune-verification); }
+
+.gg-mini-familiars {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gg-mini-fam-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hud-border);
+  background: rgba(15, 20, 41, 0.72);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms ease, transform 120ms ease;
+}
+
+.gg-mini-fam-btn:hover {
+  background: var(--hud-surface-elevated);
+  transform: translateY(-1px);
+}
+
+.gg-mini-fam-btn.is-locked {
+  opacity: 0.42;
+}
+
+.gg-mini-fam-btn.is-misbehaving {
+  box-shadow: 0 0 8px rgba(232, 121, 249, 0.45);
+}
+
+.gg-sr-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* === Duolingo-Style Expanded Spell Cast Bar === */
+.gg-cast-bar {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  padding: 10px 14px 8px;
+  border-radius: var(--radius-lg);
+  background: rgba(20, 24, 48, 0.93);
+  border: 1.5px solid var(--hud-border);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-hud);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.gg-focus-budget-track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: rgba(15, 20, 41, 0.8);
+}
+
+.gg-focus-budget-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--rune-context), var(--rune-verification));
+  transition: width 120ms linear;
+}
+
+.gg-focus-budget-fill.is-low {
+  background: linear-gradient(90deg, var(--meter-resolve), var(--rune-goal));
+}
+
+.gg-rune-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.gg-hot-mic-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  color: var(--rune-goal-glow);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.gg-hot-mic-pill.is-hot {
+  background: rgba(52, 211, 153, 0.18);
+  border-color: var(--rune-verification);
+  color: var(--rune-verification-glow);
+}
+
+.gg-hot-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: gg-hot-pulse 1s ease-in-out infinite;
+}
+
+@keyframes gg-hot-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+
+.gg-mode-hint {
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.gg-surge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--rune-goal-glow);
+  font-weight: 700;
+}
+
+.gg-mic-notice {
+  color: var(--rune-goal-glow);
+  font-weight: 600;
+}
+
+.gg-cast-bar.is-listening {
+  border-color: var(--rune-context);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22), var(--shadow-hud);
+}
+
+.gg-cast-bar.is-typing {
+  border-color: var(--rune-goal);
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.18), var(--shadow-hud);
+}
+
+/* 4-Rune Pills Row */
+.gg-rune-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gg-rune-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gg-rune-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1.5px dashed var(--hud-border);
+  background: rgba(15, 20, 41, 0.55);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  opacity: 0.58;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+              opacity 150ms ease,
+              background 150ms ease,
+              border-color 150ms ease,
+              box-shadow 150ms ease;
+}
+
+.gg-rune-pill.is-required {
+  opacity: 0.72;
+}
+
+.gg-rune-pill.is-lit {
+  opacity: 1;
+  border-style: solid;
+  transform: scale(1.06);
+  color: #0f1429;
+}
+
+.gg-rune-pill.rune-goal.is-lit {
+  background: var(--rune-goal);
+  border-color: var(--rune-goal-glow);
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.45);
+}
+
+.gg-rune-pill.rune-context.is-lit {
+  background: var(--rune-context);
+  border-color: var(--rune-context-glow);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
+}
+
+.gg-rune-pill.rune-constraints.is-lit {
+  background: var(--rune-constraints);
+  border-color: var(--rune-constraints-glow);
+  box-shadow: 0 0 14px rgba(244, 114, 182, 0.45);
+}
+
+.gg-rune-pill.rune-verification.is-lit {
+  background: var(--rune-verification);
+  border-color: var(--rune-verification-glow);
+  box-shadow: 0 0 14px rgba(52, 211, 153, 0.45);
+}
+
+.gg-rune-shape {
+  font-size: 13px;
+  line-height: 1;
+}
+
+/* Gentle Horizontal Shake on Missing Rune during Miscast */
+@keyframes gg-rune-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(3px); }
+}
+
+.gg-rune-pill.is-shaking {
+  animation: gg-rune-shake 420ms ease-in-out;
+  border-color: var(--feedback-miscast);
+  border-style: solid;
+  opacity: 1;
+}
+
+/* Cast Input + Mic Button Row */
+.gg-cast-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gg-mic-btn {
+  position: relative;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 2px solid var(--hud-border-bright);
+  background: var(--hud-surface-elevated);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.gg-mic-btn.is-hot {
+  background: var(--rune-verification);
+  border-color: var(--rune-verification-glow);
+  color: #0f1429;
+}
+
+.gg-mic-btn:hover {
+  background: var(--hud-surface-hover);
+  border-color: var(--rune-context);
+}
+
+.gg-mic-btn.is-listening {
+  background: var(--rune-context);
+  border-color: var(--rune-context-glow);
+  color: #0f1429;
+  transform: scale(1.05);
+}
+
+.gg-mic-btn.is-listening::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 2.5px solid var(--rune-context);
+  animation: gg-mic-ring 1.1s ease-out infinite;
+  pointer-events: none;
+}
+
+@keyframes gg-mic-ring {
+  0% { transform: scale(0.92); opacity: 0.9; }
+  100% { transform: scale(1.38); opacity: 0; }
+}
+
+.gg-cast-field-wrap {
+  flex: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gg-cast-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--hud-border);
+  background: rgba(15, 20, 41, 0.85);
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  transition: border-color 140ms ease;
+}
+
+.gg-cast-input::placeholder {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.gg-cast-input:focus {
+  border-color: var(--rune-goal);
+  outline: none;
+}
+
+/* Duolingo Live Highlighted Phrase Preview */
+.gg-live-highlights {
+  min-height: 24px;
+  padding: 2px 4px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+
+.gg-hl {
+  padding: 1px 4px;
+  border-radius: 5px;
+  border-bottom: 2.5px solid transparent;
+  color: var(--text-primary);
+}
+
+.gg-hl-goal {
+  background: var(--rune-goal-bg);
+  border-bottom-color: var(--rune-goal);
+}
+
+.gg-hl-context {
+  background: var(--rune-context-bg);
+  border-bottom-color: var(--rune-context);
+}
+
+.gg-hl-constraints {
+  background: var(--rune-constraints-bg);
+  border-bottom-color: var(--rune-constraints);
+}
+
+.gg-hl-verification {
+  background: var(--rune-verification-bg);
+  border-bottom-color: var(--rune-verification);
+}
+
+.gg-cast-submit-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 15px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--rune-goal);
+  background: linear-gradient(135deg, #f59e0b, var(--rune-goal));
+  color: #13172e;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 120ms ease, filter 140ms ease, opacity 140ms ease;
+}
+
+.gg-cast-submit-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.gg-cast-submit-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Quick-Cast Builder Chips */
+.gg-quick-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gg-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hud-border);
+  background: var(--hud-surface-elevated);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.gg-quick-chip:hover {
+  background: var(--hud-surface-hover);
+  transform: translateY(-1px);
+}
+
+.gg-quick-chip.chip-goal { border-color: rgba(251, 191, 36, 0.55); }
+.gg-quick-chip.chip-context { border-color: rgba(56, 189, 248, 0.55); }
+.gg-quick-chip.chip-constraints { border-color: rgba(244, 114, 182, 0.55); }
+.gg-quick-chip.chip-verification { border-color: rgba(52, 211, 153, 0.55); }
+
+/* Keybind Footer inside Cast Bar */
+.gg-cast-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.gg-kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--hud-border-bright);
+  background: var(--hud-surface-elevated);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.gg-word-count {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.gg-word-count.is-wordy {
+  color: var(--feedback-miscast);
+  font-weight: 700;
+}
+
+/* === Modals (Shrine, Settings, Victory) === */
+.gg-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(11, 14, 30, 0.72);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.gg-modal {
+  width: min(760px, 100%);
+  max-height: min(88vh, 840px);
+  overflow-y: auto;
+  background: var(--hud-surface-solid);
+  border: 1.5px solid var(--hud-border-bright);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  padding: 24px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.gg-modal-wide {
+  width: min(920px, 100%);
+}
+
+.gg-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.gg-modal-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--rune-goal-glow);
+  line-height: 1.2;
+}
+
+.gg-modal-subtitle {
+  margin: 4px 0 0;
+  font-size: 15px;
+  color: var(--text-secondary);
+}
+
+.gg-section-card {
+  background: rgba(35, 42, 79, 0.55);
+  border: 1.5px solid var(--hud-border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gg-section-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Toggle Switch Row */
+.gg-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 44px;
+  padding: 6px 0;
+}
+
+.gg-toggle-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gg-toggle-label {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.gg-toggle-desc {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.gg-switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 52px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--hud-border-bright);
+  background: #13172e;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+  padding: 0;
+}
+
+.gg-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  transition: transform 160ms ease, background 160ms ease;
+}
+
+.gg-switch.is-on {
+  background: var(--rune-verification);
+  border-color: var(--rune-verification-glow);
+}
+
+.gg-switch.is-on::after {
+  transform: translateX(22px);
+  background: #0f1429;
+}
+
+/* Form Controls */
+.gg-input-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gg-text-input,
+.gg-textarea,
+.gg-select {
+  flex: 1;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--hud-border);
+  background: #12162c;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.gg-textarea {
+  min-height: 76px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.gg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--hud-border-bright);
+  background: var(--hud-surface-elevated);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.gg-btn:hover:not(:disabled) {
+  background: var(--hud-surface-hover);
+}
+
+.gg-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.gg-btn-primary {
+  background: linear-gradient(135deg, #f59e0b, var(--rune-goal));
+  border-color: var(--rune-goal-glow);
+  color: #13172e;
+}
+
+.gg-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #fbbf24, var(--rune-goal-glow));
+}
+
+.gg-btn-danger {
+  border-color: rgba(251, 113, 133, 0.7);
+  color: #fda4af;
+}
+
+.gg-btn-danger:hover:not(:disabled) {
+  background: rgba(251, 113, 133, 0.16);
+}
+
+/* Segmented Tabs */
+.gg-segmented {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: #12162c;
+  border: 1.5px solid var(--hud-border);
+}
+
+.gg-segmented-btn {
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.gg-segmented-btn.is-active {
+  background: var(--hud-surface-elevated);
+  color: var(--rune-goal-glow);
+  box-shadow: inset 0 0 0 1px var(--rune-goal);
+}
+
+/* Shrine Preset Grid */
+.gg-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.gg-preset-card {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--hud-border);
+  background: rgba(18, 22, 44, 0.78);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+}
+
+.gg-preset-card:hover {
+  background: var(--hud-surface-elevated);
+  transform: translateY(-1px);
+}
+
+.gg-preset-card.is-selected {
+  border-color: var(--rune-goal);
+  background: rgba(251, 191, 36, 0.12);
+}
+
+.gg-preset-card.is-chaos.is-selected {
+  border-color: var(--feedback-miscast);
+  background: rgba(232, 121, 249, 0.14);
+}
+
+.gg-preset-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.gg-preset-desc {
+  font-size: 13px;
+  line-height: 1.38;
+  color: var(--text-secondary);
+}
+
+/* Familiar Config Cards inside Shrine */
+.gg-familiar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 12px;
+}
+
+.gg-familiar-card {
+  background: rgba(18, 22, 44, 0.85);
+  border: 1.5px solid var(--hud-border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* === Medieval Illuminated-Manuscript Chronicle Scroll (1280x720 Zero-Scroll) === */
+.gg-chronicle-backdrop {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(22, 13, 34, 0.78) 0%,
+    rgba(9, 6, 18, 0.9) 100%
+  );
+  backdrop-filter: blur(7px);
+}
+
+.gg-chronicle-scroll {
+  position: relative;
+  width: min(820px, 95vw);
+  max-height: min(92vh, 660px);
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 6px;
+  background:
+    radial-gradient(ellipse at 20% 15%, rgba(255, 250, 232, 0.75) 0%, transparent 55%),
+    radial-gradient(ellipse at 85% 85%, rgba(196, 154, 90, 0.28) 0%, transparent 55%),
+    linear-gradient(165deg, #f6ead0 0%, #ecd9b0 52%, #e2c995 100%);
+  border: 2.5px solid #9f7024;
+  box-shadow:
+    0 24px 70px rgba(4, 3, 10, 0.82),
+    0 0 0 1px rgba(246, 214, 128, 0.5),
+    inset 0 0 42px rgba(120, 74, 24, 0.24);
+  color: #26180b;
+}
+
+.gg-chronicle-inner {
+  position: relative;
+  border: 1.5px solid rgba(159, 112, 36, 0.72);
+  border-radius: 3px;
+  padding: 20px 26px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 252, 242, 0.45) 0%,
+    rgba(214, 181, 122, 0.16) 100%
+  );
+}
+
+.gg-scroll-corner {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  color: #8f6019;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.gg-scroll-corner-tl { top: 4px; left: 4px; }
+.gg-scroll-corner-tr { top: 4px; right: 4px; transform: scaleX(-1); }
+.gg-scroll-corner-bl { bottom: 4px; left: 4px; transform: scaleY(-1); }
+.gg-scroll-corner-br { bottom: 4px; right: 4px; transform: scale(-1); }
+
+.gg-chronicle-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gg-chronicle-heading-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gg-chronicle-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #7c2d12;
+  text-transform: uppercase;
+}
+
+.gg-chronicle-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 23px;
+  font-weight: 700;
+  color: #241409;
+  line-height: 1.18;
+  text-shadow: 0 1px 0 rgba(255, 248, 226, 0.7);
+}
+
+.gg-chronicle-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.gg-parchment-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1.5px solid #9f7024;
+  background: linear-gradient(180deg, rgba(255, 249, 232, 0.85), rgba(226, 200, 146, 0.8));
+  color: #3a230e;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.gg-parchment-btn:hover {
+  background: linear-gradient(180deg, #fffdf5, #edd8a9);
+  border-color: #7c4e12;
+  color: #1f1106;
+}
+
+.gg-parchment-icon-btn {
+  width: 32px;
+  padding: 0;
+}
+
+.gg-parchment-btn.is-muted {
+  border-color: #991b1b;
+  background: rgba(153, 27, 27, 0.12);
+  color: #881337;
+}
+
+.gg-chronicle-rule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #9f7024;
+  margin: -2px 0;
+}
+
+.gg-chronicle-rule-line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(143, 96, 25, 0.72) 25%,
+    rgba(143, 96, 25, 0.72) 75%,
+    transparent 100%
+  );
+}
+
+.gg-chronicle-rule-fleur {
+  font-size: 12px;
+  line-height: 1;
+  color: #8f6019;
+}
+
+.gg-chronicle-prose {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 15.5px;
+  line-height: 1.58;
+  color: #2c1b0c;
+  text-align: left;
+}
+
+.gg-chronicle-prose strong {
+  color: #5c1a12;
+  font-weight: 700;
+}
+
+.gg-drop-cap {
+  float: left;
+  font-family: var(--font-display);
+  font-size: 46px;
+  font-weight: 700;
+  line-height: 0.84;
+  padding: 4px 10px 2px 2px;
+  margin-right: 4px;
+  color: #8b1e24;
+  text-shadow: 1px 1px 0 rgba(212, 162, 62, 0.55);
+}
+
+/* Chapter 1 Illuminated Four Runes Rubric */
+.gg-chronicle-runes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.gg-chronicle-rune-seal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(143, 96, 25, 0.45);
+  background: rgba(255, 249, 232, 0.58);
+  box-shadow: inset 0 0 12px rgba(159, 112, 36, 0.08);
+}
+
+.gg-chronicle-rune-glyph {
+  font-size: 18px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.gg-chronicle-rune-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.gg-chronicle-rune-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.gg-chronicle-rune-gloss {
+  font-size: 11.5px;
+  color: #54391d;
+  font-weight: 600;
+}
+
+/* Chapter 1 Embedded Voice Conduit Strip */
+.gg-conduit-strip {
+  background: rgba(120, 74, 24, 0.08);
+  border: 1.5px solid rgba(143, 96, 25, 0.55);
+  border-radius: 4px;
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.gg-conduit-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gg-conduit-seal-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid #0369a1;
+  background: linear-gradient(180deg, #0c4a6e, #075985);
+  color: #f0f9ff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(7, 89, 133, 0.28);
+  transition: filter 140ms ease, transform 120ms ease;
+}
+
+.gg-conduit-seal-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.gg-conduit-seal-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.gg-conduit-seal-btn.is-ready {
+  border-color: #047857;
+  background: linear-gradient(180deg, #065f46, #047857);
+  color: #ecfdf5;
+}
+
+.gg-silent-tome-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid #9f7024;
+  background: rgba(255, 248, 228, 0.72);
+  color: #3a230e;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.gg-silent-tome-btn:hover {
+  background: #fff9e8;
+}
+
+.gg-silent-tome-btn.is-active {
+  border-color: #7c2d12;
+  background: rgba(139, 30, 36, 0.14);
+  color: #6b141a;
+}
+
+.gg-conduit-status {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gg-conduit-ready-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #065f46;
+}
+
+.gg-conduit-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #4a3219;
+  font-weight: 500;
+}
+
+.gg-conduit-level-track {
+  width: 100%;
+  height: 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(44, 27, 12, 0.18);
+  border: 1px solid rgba(4, 120, 87, 0.45);
+  overflow: hidden;
+}
+
+.gg-conduit-level-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, #059669, #10b981, #34d399);
+  transition: width 60ms linear;
+}
+
+/* Chapter 2 Council of Helpers Roster */
+.gg-chronicle-council {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gg-council-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(143, 96, 25, 0.45);
+  background: rgba(255, 249, 232, 0.56);
+}
+
+.gg-council-emblem {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1.5px solid;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.gg-council-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gg-council-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gg-council-name {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #241409;
+}
+
+.gg-council-rune {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.gg-council-desc {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 13.5px;
+  line-height: 1.38;
+  color: #3f2913;
+}
+
+.gg-dojo-scroll-note {
+  padding: 8px 12px;
+  border-left: 3px solid #9f7024;
+  background: rgba(159, 112, 36, 0.1);
+  font-size: 13px;
+  line-height: 1.4;
+  color: #3f2913;
+}
+
+.gg-parchment-kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid #9f7024;
+  background: rgba(255, 250, 235, 0.85);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #2c1b0c;
+}
+
+/* Wax-Seal CTA Footer */
+.gg-chronicle-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(143, 96, 25, 0.45);
+}
+
+.gg-chronicle-controls {
+  font-size: 12.5px;
+  color: #4a3219;
+  font-weight: 600;
+}
+
+.gg-wax-seal-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: var(--radius-pill);
+  border: 2px solid #d4a23e;
+  background: radial-gradient(circle at 32% 28%, #b91c1c 0%, #881337 58%, #5f0f1d 100%);
+  color: #fef3c7;
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  box-shadow:
+    0 4px 14px rgba(95, 15, 29, 0.45),
+    inset 0 1px 0 rgba(254, 243, 199, 0.35),
+    inset 0 0 0 2px rgba(212, 162, 62, 0.25);
+  transition: filter 140ms ease, transform 120ms ease;
+}
+
+.gg-wax-seal-cta:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+/* === Single-Screen Summoning Shrine Console (1280x720 Zero-Scroll) === */
+.gg-shrine-console {
+  width: min(1060px, 96vw);
+  max-height: 660px;
+  overflow: hidden;
+  background: var(--hud-surface-solid);
+  border: 1.5px solid var(--hud-border-bright);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gg-shrine-header {
+  height: 38px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gg-shrine-header-left,
+.gg-shrine-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gg-shrine-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--rune-goal-glow);
+  white-space: nowrap;
+}
+
+.gg-segmented-sm {
+  padding: 3px;
+}
+
+.gg-segmented-sm .gg-segmented-btn {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gg-swarm-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--rune-goal);
+  background: rgba(251, 191, 36, 0.12);
+  color: var(--rune-goal-glow);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.gg-swarm-sync-pill.is-ready {
+  border-color: var(--rune-verification);
+  background: rgba(52, 211, 153, 0.16);
+  color: var(--rune-verification-glow);
+}
+
+/* 1-Row Preset Strip (42px) */
+.gg-preset-strip {
+  height: 42px;
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.gg-preset-pill {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--hud-border);
+  background: rgba(18, 22, 44, 0.85);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+}
+
+.gg-preset-pill:hover {
+  background: var(--hud-surface-elevated);
+  transform: translateY(-1px);
+}
+
+.gg-preset-pill.is-selected {
+  border-color: var(--rune-goal);
+  background: rgba(251, 191, 36, 0.16);
+  color: var(--rune-goal-glow);
+}
+
+.gg-preset-pill.is-chaos {
+  border-color: rgba(232, 121, 249, 0.45);
+}
+
+.gg-preset-pill.is-chaos.is-selected {
+  border-color: var(--feedback-miscast);
+  background: rgba(232, 121, 249, 0.18);
+  color: #f5d0fe;
+}
+
+/* 3-Column Familiar Grid */
+.gg-shrine-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.gg-shrine-card {
+  background: rgba(18, 22, 44, 0.88);
+  border: 1.5px solid var(--hud-border);
+  border-radius: var(--radius-md);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gg-shrine-card.is-warning {
+  border-color: var(--feedback-miscast);
+}
+
+.gg-shrine-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.gg-shrine-fam-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.gg-shrine-fam-pct {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.gg-behavior-badge {
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gg-behavior-badge.is-good {
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: var(--rune-verification-glow);
+}
+
+.gg-behavior-badge.is-bad {
+  background: rgba(232, 121, 249, 0.16);
+  border: 1px solid rgba(232, 121, 249, 0.65);
+  color: #f5d0fe;
+}
+
+.gg-shrine-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1;
+}
+
+.gg-shrine-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.gg-shrine-field-grow {
+  flex: 1;
+}
+
+.gg-shrine-input {
+  width: 100%;
+  height: 32px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hud-border);
+  background: #12162c;
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+
+.gg-shrine-textarea {
+  width: 100%;
+  flex: 1;
+  min-height: 110px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hud-border);
+  background: #12162c;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  line-height: 1.4;
+  resize: none;
+}
+
+.gg-shrine-toggles {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gg-shrine-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hud-border);
+  background: var(--hud-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.gg-shrine-chip:hover {
+  background: var(--hud-surface-hover);
+  color: var(--text-primary);
+}
+
+.gg-shrine-chip.chip-constraints.is-on {
+  border-color: var(--rune-constraints);
+  background: var(--rune-constraints-bg);
+  color: var(--rune-constraints-glow);
+}
+
+.gg-shrine-chip.chip-verification.is-on,
+.gg-memory-chip.is-on {
+  border-color: var(--rune-verification);
+  background: var(--rune-verification-bg);
+  color: var(--rune-verification-glow);
+}
+
+.gg-shrine-tip {
+  font-size: 11.5px;
+  line-height: 1.3;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(52, 211, 153, 0.1);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gg-shrine-tip.is-bad {
+  background: rgba(232, 121, 249, 0.14);
+  color: #f5d0fe;
+}
+
+/* Compact Footer (42px) */
+.gg-shrine-footer {
+  height: 42px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--hud-border);
+}
+
+.gg-shrine-relay {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.gg-relay-chain {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gg-relay-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gg-relay-node {
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--hud-surface-elevated);
+  border: 1px solid var(--hud-border);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.gg-shrine-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gg-btn-sm {
+  min-height: 34px;
+  padding: 0 13px;
+  font-size: 13px;
+}
+
+/* Habit Progress Bars (Victory & Shrine Eval) */
+.gg-habit-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gg-habit-meter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.gg-habit-bar-track {
+  width: 100%;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: #12162c;
+  border: 1px solid var(--hud-border);
+  overflow: hidden;
+}
+
+.gg-habit-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  transition: width 320ms ease-out;
+}
+
+@keyframes gg-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.gg-spin {
+  animation: gg-spin 0.9s linear infinite;
+}
+
+/* === Reduced Motion Overrides === */
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

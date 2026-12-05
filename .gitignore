@@ -15,3 +15,11 @@ Thumbs.db
 # Logs & temporary files
 *.log
 tmp/
+feedback/
+
+# Node / Vite / TypeScript
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+coverage/
