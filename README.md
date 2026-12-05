@@ -23,9 +23,9 @@
 | :---: | :---: |
 | ![Zone 2 Familiar Dojo](docs/screenshots/04-zone2-dojo.png) | ![Summoning Shrine Console](docs/screenshots/05-summoning-shrine.png) |
 
-| Zone 4 Highland Temple — Hallucination Hydra Boss |
-| :---: |
-| ![Zone 4 Hallucination Hydra Boss Arena](docs/screenshots/06-zone4-hydra.png) |
+| Zone 3 Ancient Garden Ruins — Compact Default HUD (~86% Open Playfield) | Zone 4 Highland Temple — Hallucination Hydra Boss |
+| :---: | :---: |
+| ![Compact Default HUD in Zone 3 Arena](docs/screenshots/07-compact-hud-arena.png) | ![Zone 4 Hallucination Hydra Boss Arena](docs/screenshots/06-zone4-hydra.png) |
 
 ---
 
