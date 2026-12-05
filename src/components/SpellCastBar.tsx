@@ -142,7 +142,23 @@ function trimWords(text: string, maxWords: number): string {
   return words.slice(0, maxWords).join(" ");
 }
 
+function getShortEnemyName(encounter: EncounterContext): string {
+  const raw = (encounter.targetName || "").toLowerCase();
+  if (raw.includes("hydra")) return "Hydra";
+  if (raw.includes("decoy") || raw.includes("illusion") || raw.includes("mirage")) {
+    return "Decoy";
+  }
+  if (raw.includes("dummy") || raw.includes("target") || raw.includes("spark")) {
+    return "Dummy";
+  }
+  if (raw.includes("imp") || raw.includes("wraith") || raw.includes("glitch")) {
+    return "Imp";
+  }
+  return "Imp";
+}
+
 function getQuickChipsForEncounter(encounter: EncounterContext) {
+  const enemy = getShortEnemyName(encounter);
   const weakSpot = trimWords(encounter.targetWeakSpot || "glowing core", 3);
   const hazard = trimWords(encounter.hazards?.[0] || "lanterns", 2);
 
@@ -151,7 +167,7 @@ function getQuickChipsForEncounter(encounter: EncounterContext) {
       habit: "clear_goal" as HabitKey,
       chipClass: "chip-goal",
       shape: "◆",
-      text: humanizeLabel("Cast frost bolt"),
+      text: humanizeLabel(`Cast bolt at ${enemy}`),
     },
     {
       habit: "context_pointing" as HabitKey,
@@ -169,7 +185,9 @@ function getQuickChipsForEncounter(encounter: EncounterContext) {
       habit: "verification" as HabitKey,
       chipClass: "chip-verification",
       shape: "▲",
-      text: humanizeLabel("verify shadow"),
+      text: humanizeLabel(
+        enemy === "Decoy" ? "verify Decoy" : enemy === "Hydra" ? "verify Hydra" : "verify shadow"
+      ),
     },
   ];
 }

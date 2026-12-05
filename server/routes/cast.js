@@ -4,8 +4,10 @@
  *  - POST /api/cast
  *  - POST /api/familiar-eval
  *  - POST /api/tts
+ *  - POST /api/zone-coach
+ *  - POST /api/avatar
  *
- * Security hygiene: NEVER log `x-gemini-api-key`, `req.headers`, or raw error objects.
+ * Security hygiene: NEVER log `x-gemini-api-key`, `req.headers`, user photos, or raw error objects.
  */
 
 import { Router } from "express";
@@ -15,6 +17,8 @@ import {
   evaluateFamiliarSwarm,
 } from "../services/decisionsService.js";
 import { synthesizeWizardSpeech } from "../services/ttsService.js";
+import { generateZoneCoachReview } from "../services/coachService.js";
+import { generateWizardAvatar } from "../services/avatarService.js";
 
 const router = Router();
 
@@ -147,6 +151,62 @@ router.post("/tts", async (req, res) => {
   res.setHeader("Cache-Control", "private, max-age=3600");
   res.setHeader("X-TTS-Cache", result.cached ? "HIT" : "MISS");
   res.send(result.buffer);
+});
+
+router.post("/zone-coach", async (req, res) => {
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  const zoneId = Number(body.zoneId) || 1;
+  const zoneName = typeof body.zoneName === "string" ? body.zoneName : "";
+  const castHistory = Array.isArray(body.castHistory) ? body.castHistory : [];
+  const apiKey = resolveApiKey(req);
+
+  const result = await generateZoneCoachReview({
+    zoneId,
+    zoneName,
+    castHistory,
+    apiKey,
+  });
+
+  console.info(
+    JSON.stringify({
+      route: "/api/zone-coach",
+      zoneId,
+      engine: result.engine,
+      latencyMs: result.latencyMs,
+    })
+  );
+
+  res.json(result);
+});
+
+router.post("/avatar", async (req, res) => {
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  const imageBase64 = typeof body.imageBase64 === "string" ? body.imageBase64 : "";
+  const mimeType = typeof body.mimeType === "string" ? body.mimeType : "image/jpeg";
+  const element = typeof body.element === "string" ? body.element : "fire";
+  const spiritAnimal = typeof body.spiritAnimal === "string" ? body.spiritAnimal : "owl";
+  const apiKey = resolveApiKey(req);
+
+  const result = await generateWizardAvatar({
+    imageBase64,
+    mimeType,
+    element,
+    spiritAnimal,
+    apiKey,
+  });
+
+  // Never log image data or API keys
+  console.info(
+    JSON.stringify({
+      route: "/api/avatar",
+      ok: result.ok,
+      model: result.ok ? result.model : null,
+      latencyMs: result.latencyMs,
+      fallbackReason: result.ok ? null : result.reason,
+    })
+  );
+
+  res.json(result);
 });
 
 export default router;

@@ -48,7 +48,7 @@ export function CaptionToast({
         {getSpeakerIcon(speaker)}
         <span>{speaker}</span>
       </span>
-      <span className="gg-caption-text">{text}</span>
+      <p className="gg-caption-text">{text}</p>
     </div>
   );
 }

@@ -548,6 +548,23 @@ select:focus-visible,
   color: var(--rune-verification-glow);
 }
 
+.gg-dojo-check.is-focused {
+  background: rgba(251, 191, 36, 0.16);
+  color: var(--rune-goal-glow);
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.55);
+}
+
+.gg-dojo-recommend-btn {
+  border-color: var(--rune-goal);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(251, 191, 36, 0.18));
+  color: var(--rune-goal-glow);
+  font-weight: 700;
+}
+
+.gg-dojo-recommend-btn:hover {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.4), rgba(251, 191, 36, 0.28));
+}
+
 /* === Familiar Status Pills (Bottom-Left) === */
 .gg-familiar-dock {
   position: fixed;
@@ -643,13 +660,14 @@ select:focus-visible,
   pointer-events: auto;
 }
 
-/* === Always-On Caption Toast (Compact) === */
+/* === Always-On Caption Toast (Multi-Line, Never Truncated) === */
 .gg-caption-toast {
   width: 100%;
+  max-width: min(740px, 92vw);
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 14px;
   border-radius: var(--radius-md);
   background: var(--hud-surface);
   border: 1.5px solid var(--hud-border);
@@ -657,7 +675,7 @@ select:focus-visible,
   box-shadow: var(--shadow-hud);
   font-size: 13.5px;
   font-weight: 500;
-  line-height: 1.3;
+  line-height: 1.42;
   color: var(--text-primary);
   transition: border-color 180ms ease;
 }
@@ -676,6 +694,7 @@ select:focus-visible,
 
 .gg-caption-speaker {
   flex-shrink: 0;
+  margin-top: 1px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -691,10 +710,13 @@ select:focus-visible,
 }
 
 .gg-caption-text {
+  margin: 0;
   flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.42;
+  word-break: break-word;
 }
 
 /* === Compact Combat Idle Pill (50px height) === */
@@ -1581,10 +1603,10 @@ select:focus-visible,
   position: relative;
   border: 1.5px solid rgba(159, 112, 36, 0.72);
   border-radius: 3px;
-  padding: 20px 26px 18px;
+  padding: 16px 24px 14px;
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  gap: 10px;
   background: radial-gradient(
     ellipse at center,
     rgba(255, 252, 242, 0.45) 0%,
@@ -1778,6 +1800,70 @@ select:focus-visible,
   font-size: 11.5px;
   color: #54391d;
   font-weight: 600;
+}
+
+/* Chapter 1 Compact Medieval Element & Spirit Animal Pickers */
+.gg-affinity-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 12px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(143, 96, 25, 0.48);
+  background: rgba(255, 249, 232, 0.54);
+}
+
+.gg-affinity-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gg-affinity-label {
+  min-width: 96px;
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #6b2c12;
+}
+
+.gg-affinity-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.gg-affinity-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid rgba(143, 96, 25, 0.48);
+  background: rgba(255, 250, 236, 0.78);
+  color: #3a230e;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.gg-affinity-badge:hover {
+  background: #fffdf5;
+  border-color: #8f6019;
+}
+
+.gg-affinity-badge.is-selected {
+  border-color: #8b1e24;
+  background: linear-gradient(180deg, rgba(254, 243, 199, 0.95), rgba(246, 214, 128, 0.72));
+  color: #6b141a;
+  box-shadow: 0 0 0 1px rgba(139, 30, 36, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
 /* Chapter 1 Embedded Voice Conduit Strip */
@@ -2406,6 +2492,397 @@ select:focus-visible,
 
 .gg-spin {
   animation: gg-spin 0.9s linear infinite;
+}
+
+/* === V2.3: Top-Left Circular Wizard Avatar Slot === */
+.gg-hud-avatar-btn {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--hud-border-bright);
+  background: var(--hud-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: var(--shadow-hud);
+  transition: border-color 140ms ease, transform 120ms ease;
+}
+
+.gg-hud-avatar-btn:hover {
+  border-color: var(--rune-goal);
+  transform: scale(1.05);
+}
+
+.gg-hud-avatar-btn.has-avatar {
+  border-color: var(--rune-goal);
+}
+
+.gg-hud-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Optional Avatar Button inside Chapter 1 Chronicle */
+.gg-avatar-optin-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1.5px dashed #8f6019;
+  background: rgba(255, 250, 236, 0.72);
+  color: #4a2810;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.gg-avatar-optin-btn:hover {
+  background: #fffdf5;
+  border-style: solid;
+  border-color: #7c2d12;
+}
+
+.gg-avatar-optin-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid #9f7024;
+}
+
+/* === V2.3: Opt-In After-Zone Plain-English Coaching === */
+.gg-zone-review-banner {
+  position: fixed;
+  top: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  width: min(720px, calc(100vw - 28px));
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(22, 26, 54, 0.95);
+  border: 1.5px solid var(--rune-goal);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 14px 36px rgba(6, 9, 24, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.gg-zone-review-banner-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--text-primary);
+  flex: 1;
+  min-width: 240px;
+}
+
+.gg-zone-review-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.gg-zone-review-scroll {
+  width: min(680px, 94vw);
+}
+
+.gg-zone-coach-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 12px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 15px;
+  color: #4a3219;
+}
+
+.gg-zone-coach-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gg-coach-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.gg-coach-tag.is-strength {
+  background: rgba(4, 120, 87, 0.14);
+  border: 1px solid rgba(4, 120, 87, 0.5);
+  color: #065f46;
+}
+
+.gg-coach-tag.is-growth {
+  background: rgba(180, 83, 9, 0.14);
+  border: 1px solid rgba(180, 83, 9, 0.5);
+  color: #7c2d12;
+}
+
+.gg-zone-coach-cards {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.gg-coach-note-box {
+  padding: 12px 14px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(143, 96, 25, 0.45);
+  background: rgba(255, 249, 232, 0.62);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gg-coach-note-box.is-praise {
+  border-left: 3.5px solid #047857;
+}
+
+.gg-coach-note-box.is-tip {
+  border-left: 3.5px solid #b45309;
+}
+
+.gg-coach-note-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #241409;
+}
+
+.gg-coach-note-body {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 14px;
+  line-height: 1.48;
+  color: #3a230e;
+}
+
+/* === V2.3: Optional Photo-to-Wizard Avatar Creator Modal === */
+.gg-avatar-modal {
+  width: min(640px, 95vw);
+}
+
+.gg-avatar-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gg-avatar-camera-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 20, 41, 0.8);
+  border: 1.5px solid var(--hud-border);
+}
+
+.gg-avatar-video {
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2.5px solid var(--rune-goal);
+  background: #0b0e1e;
+}
+
+.gg-avatar-camera-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gg-avatar-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+
+.gg-avatar-slot-card {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: rgba(18, 22, 44, 0.78);
+  border: 1.5px solid var(--hud-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.gg-avatar-slot-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.gg-avatar-circle-frame {
+  width: 156px;
+  height: 156px;
+  border-radius: 50%;
+  border: 2px dashed var(--hud-border-bright);
+  background: rgba(15, 20, 41, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.gg-avatar-circle-frame.is-magical {
+  border-style: solid;
+  border-color: var(--rune-goal);
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.22);
+}
+
+.gg-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.gg-avatar-placeholder {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 0 12px;
+}
+
+.gg-avatar-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: var(--rune-goal-glow);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.gg-avatar-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gg-avatar-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* === V2.3: Victory Mastery Badge Preview & PNG Download === */
+.gg-badge-preview-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, rgba(29, 25, 66, 0.92), rgba(18, 22, 51, 0.95));
+  border: 1.5px solid #d4a23e;
+  box-shadow: inset 0 0 0 1px rgba(254, 240, 138, 0.22);
+}
+
+.gg-badge-preview-crest {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: 2.5px solid var(--rune-goal);
+  background: #232a4f;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.gg-badge-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.gg-badge-preview-emoji {
+  font-size: 34px;
+  line-height: 1;
+}
+
+.gg-badge-preview-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.gg-badge-preview-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gg-badge-pill {
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: var(--rune-goal-glow);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.gg-badge-growth-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.42;
+  color: var(--text-primary);
+}
+
+.gg-badge-download-btn {
+  border-color: var(--rune-verification);
+  background: rgba(52, 211, 153, 0.16);
+  color: var(--rune-verification-glow);
+}
+
+.gg-badge-download-btn:hover:not(:disabled) {
+  background: rgba(52, 211, 153, 0.28);
 }
 
 /* === Reduced Motion Overrides === */

@@ -14,6 +14,10 @@ import type {
 
 export type ZoneId = 1 | 2 | 3 | 4;
 
+export type PlayerElement = 'fire' | 'thunder' | 'water' | 'rock';
+
+export type SpiritAnimal = 'owl' | 'fox' | 'wolf' | 'dragon' | 'cat';
+
 export type FamiliarEntityState =
   | 'ORBIT'
   | 'SEEK_TARGET'
@@ -29,6 +33,8 @@ export interface ClassroomSettings {
   musicEnabled: boolean;
   voiceCoachEnabled: boolean;
   captionsAlwaysOn: boolean;
+  playerElement?: PlayerElement;
+  spiritAnimal?: SpiritAnimal;
 }
 
 export interface FamiliarHudState {
@@ -67,6 +73,9 @@ export interface DojoStatus {
   active: boolean;
   trained: Record<FamiliarId, boolean>;
   allTrained: boolean;
+  activeStage: 0 | 1 | 2 | 3;
+  activeFamiliarId: FamiliarId | null;
+  stagePrompt: string;
 }
 
 export interface InteractPrompt {
@@ -82,6 +91,27 @@ export interface HabitMasteryEntry {
 
 export type HabitMasteryStats = Record<HabitKey, HabitMasteryEntry>;
 
+export interface ProtectionRing {
+  x: number;
+  y: number;
+  radius: number;
+  element: PlayerElement;
+  followsPlayer: boolean;
+  safeForPlayer: boolean;
+  life: number;
+  maxLife: number;
+  singeCooldown: number;
+}
+
+export interface CastHistoryEntry {
+  zoneId: ZoneId;
+  transcript: string;
+  outcome: SpellOutcome;
+  spellSchool: string;
+  habits: Record<HabitKey, number>;
+  timestamp: number;
+}
+
 export interface VictorySummary {
   rank: string;
   totalXp: number;
@@ -92,6 +122,7 @@ export interface VictorySummary {
   tamedImps: number;
   hydraTamed: boolean;
   habitMastery: HabitMasteryStats;
+  castHistory: CastHistoryEntry[];
 }
 
 export interface CaptionMessage {
@@ -141,6 +172,11 @@ export interface GameEngineCallbacks {
   onOpenShrine?: () => void;
   onVictory?: (summary: VictorySummary) => void;
   onTriggerStoryIntro?: () => void;
+  onZoneCompleted?: (payload: {
+    zoneId: ZoneId;
+    zoneName: string;
+    casts: CastHistoryEntry[];
+  }) => void;
 }
 
 export interface EnemyEntity {
@@ -204,6 +240,7 @@ export interface IGameEngine {
   cancelVoiceCoach(): void;
   speakArchmageLine(text: string): void;
   applyCastResult(result: CastResponse, transcript: string): void;
+  applyDojoRecommended(familiarId?: FamiliarId): void;
   updateFamiliarConfig(config: FamiliarSwarmConfig, evalResponse?: FamiliarEvalResponse | null): void;
   getFamiliarConfig(): FamiliarSwarmConfig;
   jumpToZone(zoneId: ZoneId): void;

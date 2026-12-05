@@ -31,6 +31,8 @@ export class SoundEffects {
   private activeTtsAudio: HTMLAudioElement | null = null;
   private activeTtsAbort: AbortController | null = null;
   private ttsAudioCache: Map<string, string> = new Map();
+  private pendingAutoplayVoice: { objectUrl?: string; text: string; seq: number } | null = null;
+  private autoplayUnlockBound: (() => void) | null = null;
 
   setMuted(muted: boolean): void {
     this.muted = muted;
@@ -71,22 +73,25 @@ export class SoundEffects {
 
   unlockFromGesture(): void {
     const ctx = this.ensureContext();
-    if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      ctx
-        .resume()
-        .then(() => {
-          this.syncMusicState();
-        })
-        .catch(() => {});
-    } else {
-      this.syncMusicState();
+    if (ctx) {
+      if (ctx.state === 'suspended') {
+        ctx
+          .resume()
+          .then(() => {
+            this.syncMusicState();
+          })
+          .catch(() => {});
+      } else {
+        this.syncMusicState();
+      }
     }
+    this.flushPendingAutoplayVoice();
   }
 
   destroy(): void {
     this.stopMusicLoop();
     this.cancelVoiceCoach();
+    this.disarmAutoplayUnlockListeners();
     if (typeof URL !== 'undefined') {
       for (const objectUrl of this.ttsAudioCache.values()) {
         try {
@@ -387,7 +392,51 @@ export class SoundEffects {
     this.ttsAudioCache.set(key, objectUrl);
   }
 
-  private playCachedAudioUrl(objectUrl: string, seq: number, fallbackText: string): void {
+  private armAutoplayUnlockListeners(): void {
+    if (typeof window === 'undefined' || this.autoplayUnlockBound) return;
+    this.autoplayUnlockBound = () => {
+      this.disarmAutoplayUnlockListeners();
+      this.unlockFromGesture();
+    };
+    window.addEventListener('pointerdown', this.autoplayUnlockBound, { capture: true, once: true });
+    window.addEventListener('keydown', this.autoplayUnlockBound, { capture: true, once: true });
+  }
+
+  private disarmAutoplayUnlockListeners(): void {
+    if (typeof window === 'undefined' || !this.autoplayUnlockBound) return;
+    window.removeEventListener('pointerdown', this.autoplayUnlockBound, { capture: true });
+    window.removeEventListener('keydown', this.autoplayUnlockBound, { capture: true });
+    this.autoplayUnlockBound = null;
+  }
+
+  private flushPendingAutoplayVoice(): void {
+    const pending = this.pendingAutoplayVoice;
+    if (!pending) return;
+    this.pendingAutoplayVoice = null;
+    this.disarmAutoplayUnlockListeners();
+
+    if (
+      pending.seq !== this.voiceRequestSeq ||
+      this.muted ||
+      !this.voiceCoachEnabled ||
+      this.classroomSilentMode
+    ) {
+      return;
+    }
+
+    if (pending.objectUrl) {
+      this.playCachedAudioUrl(pending.objectUrl, pending.seq, pending.text, true);
+    } else {
+      this.speakWithWebSpeech(pending.text);
+    }
+  }
+
+  private playCachedAudioUrl(
+    objectUrl: string,
+    seq: number,
+    fallbackText: string,
+    fromGesture = false
+  ): void {
     if (
       seq !== this.voiceRequestSeq ||
       this.muted ||
@@ -416,13 +465,23 @@ export class SoundEffects {
       };
       const playPromise = audio.play();
       if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
+        playPromise.catch((err: unknown) => {
           if (this.activeTtsAudio === audio) {
             this.activeTtsAudio = null;
           }
-          if (seq === this.voiceRequestSeq) {
-            this.speakWithWebSpeech(fallbackText);
+          if (seq !== this.voiceRequestSeq) return;
+
+          const errName =
+            err && typeof err === 'object' && 'name' in err
+              ? String((err as { name?: unknown }).name)
+              : '';
+          if (!fromGesture && errName === 'NotAllowedError') {
+            // Browser blocked autoplay before first gesture — queue and play on first click/key!
+            this.pendingAutoplayVoice = { objectUrl, text: fallbackText, seq };
+            this.armAutoplayUnlockListeners();
+            return;
           }
+          this.speakWithWebSpeech(fallbackText);
         });
       }
     } catch {
@@ -513,7 +572,7 @@ export class SoundEffects {
 
     const now = Date.now();
     if (!priority && now - this.lastSpokenAt < 7000) return;
-    if (clean === this.lastSpokenText && now - this.lastSpokenAt < 12000) return;
+    if (!priority && clean === this.lastSpokenText && now - this.lastSpokenAt < 12000) return;
 
     this.lastSpokenAt = now;
     this.lastSpokenText = clean;
@@ -586,6 +645,8 @@ export class SoundEffects {
 
   cancelVoiceCoach(): void {
     this.voiceRequestSeq += 1;
+    this.pendingAutoplayVoice = null;
+    this.disarmAutoplayUnlockListeners();
 
     if (this.activeTtsAbort) {
       try {

@@ -137,7 +137,7 @@ export const FAMILIAR_META = {
 export const DEFAULT_ENCOUNTER = {
   zoneId: "zone1_observatory",
   lessonId: "apprentice_trial",
-  targetName: "Glitch Wraith",
+  targetName: "Imp",
   targetWeakSpot: "glowing core",
   hazards: ["lanterns", "crystal shrine"],
   activeFamiliars: ["scout_sprite"],

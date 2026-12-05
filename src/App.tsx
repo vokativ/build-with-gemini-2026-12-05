@@ -30,7 +30,27 @@ import { CaptionToast, type CaptionTone } from "./components/CaptionToast";
 import { ShrineModal } from "./components/ShrineModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { VictoryModal } from "./components/VictoryModal";
-import { StoryOnboardingModal } from "./components/StoryOnboardingModal";
+import {
+  StoryOnboardingModal,
+  CHAPTER_NARRATIONS,
+} from "./components/StoryOnboardingModal";
+import {
+  ZoneReviewModal,
+  type ZoneCompletedPayload,
+  type ZoneReviewCastEntry,
+} from "./components/ZoneReviewModal";
+import { AvatarCreatorModal } from "./components/AvatarCreatorModal";
+
+const AVATAR_STORAGE_KEY = "gg_wizard_avatar_v1";
+
+function loadSavedAvatar(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(AVATAR_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
 
 const INITIAL_FAMILIAR_CONFIG =
   PRESET_FAMILIAR_CONFIGS.storybook_starter as FamiliarSwarmConfig;
@@ -61,6 +81,32 @@ const FAMILIAR_META_UI: Record<
 
 const DOJO_HELPERS: FamiliarId[] = ["scout_sprite", "ward_golem", "critic_wisp"];
 
+const DOJO_STAGE_META: Record<
+  0 | 1 | 2 | 3,
+  { title: string; fallbackPrompt: string; activeHelper: FamiliarId | null }
+> = {
+  0: {
+    title: "Stage 1/3: Train Scout",
+    fallbackPrompt: "Give Scout a clear target & weak spot (Context).",
+    activeHelper: "scout_sprite",
+  },
+  1: {
+    title: "Stage 2/3: Train Ward",
+    fallbackPrompt: "Set Ward's safety rules to protect lanterns (Guardrails).",
+    activeHelper: "ward_golem",
+  },
+  2: {
+    title: "Stage 3/3: Train Critic",
+    fallbackPrompt: "Ask Critic to verify illusions before casting (Verification).",
+    activeHelper: "critic_wisp",
+  },
+  3: {
+    title: "Dojo Complete: Swarm Ready!",
+    fallbackPrompt: "All 3 helpers trained — advance to Zone 3 or tune at the Shrine.",
+    activeHelper: null,
+  },
+};
+
 function mapCaptionTone(
   tone?: "info" | "crit" | "solid" | "miscast" | "swarm"
 ): CaptionTone {
@@ -84,11 +130,20 @@ export default function App() {
   } = useSettings();
 
   const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [engineReady, setEngineReady] = useState(false);
   const [storyIntroOpen, setStoryIntroOpen] = useState(true);
   const [storyChapter, setStoryChapter] = useState<1 | 2>(1);
   const [dojoIntroSeen, setDojoIntroSeen] = useState(false);
+  const voiceCoachEnabledRef = useRef(settings.voiceCoachEnabled);
+  voiceCoachEnabledRef.current = settings.voiceCoachEnabled;
   const [shrineOpen, setShrineOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [avatarCreatorOpen, setAvatarCreatorOpen] = useState(false);
+  const [avatarDataUrl, setAvatarDataUrl] = useState<string | null>(
+    loadSavedAvatar
+  );
+  const [zoneReviewPayload, setZoneReviewPayload] =
+    useState<ZoneCompletedPayload | null>(null);
   const [victorySummary, setVictorySummary] = useState<VictorySummary | null>(null);
   const [familiarConfig, setFamiliarConfig] = useState<FamiliarSwarmConfig>(
     INITIAL_FAMILIAR_CONFIG
@@ -154,7 +209,10 @@ export default function App() {
         setStoryChapter(1);
         setStoryIntroOpen(true);
       },
-    });
+      onZoneCompleted: (payload: ZoneCompletedPayload) => {
+        setZoneReviewPayload(payload);
+      },
+    } as ConstructorParameters<typeof GameEngine>[1]);
 
     engineRef.current = engine;
     engine.setClassroomSettings({
@@ -164,12 +222,16 @@ export default function App() {
       musicEnabled: settings.musicEnabled,
       voiceCoachEnabled: settings.voiceCoachEnabled,
       captionsAlwaysOn: settings.captionsAlwaysOn,
-    });
+      playerElement: settings.playerElement,
+      spiritAnimal: settings.spiritAnimal,
+    } as Parameters<GameEngine["setClassroomSettings"]>[0]);
     engine.start();
     const initialSnap = engine.getSnapshot();
     setHud(initialSnap);
+    setEngineReady(true);
 
     return () => {
+      setEngineReady(false);
       engine.destroy();
       engineRef.current = null;
     };
@@ -177,7 +239,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Push classroom/audio settings into engine whenever toggled
+  // Push classroom/audio/affinity settings into engine whenever toggled
   useEffect(() => {
     engineRef.current?.setClassroomSettings({
       classroomSilentMode: settings.classroomSilentMode,
@@ -186,7 +248,9 @@ export default function App() {
       musicEnabled: settings.musicEnabled,
       voiceCoachEnabled: settings.voiceCoachEnabled,
       captionsAlwaysOn: settings.captionsAlwaysOn,
-    });
+      playerElement: settings.playerElement,
+      spiritAnimal: settings.spiritAnimal,
+    } as Parameters<GameEngine["setClassroomSettings"]>[0]);
   }, [
     settings.classroomSilentMode,
     settings.reducedMotion,
@@ -194,7 +258,21 @@ export default function App() {
     settings.musicEnabled,
     settings.voiceCoachEnabled,
     settings.captionsAlwaysOn,
+    settings.playerElement,
+    settings.spiritAnimal,
   ]);
+
+  // Auto-trigger Archmage narration cleanly after GameEngine mounts whenever a Chronicle opens
+  useEffect(() => {
+    if (!engineReady || !storyIntroOpen) return;
+    if (!voiceCoachEnabledRef.current) return;
+    const text = CHAPTER_NARRATIONS[storyChapter];
+    (
+      engineRef.current as unknown as {
+        speakArchmageLine?: (t: string) => void;
+      } | null
+    )?.speakArchmageLine?.(text);
+  }, [engineReady, storyIntroOpen, storyChapter]);
 
   // Pause/slow engine cleanly when modals open
   useEffect(() => {
@@ -202,13 +280,19 @@ export default function App() {
   }, [shrineOpen]);
 
   useEffect(() => {
-    engineRef.current?.setPaused(settingsOpen || storyIntroOpen);
-  }, [settingsOpen, storyIntroOpen]);
+    engineRef.current?.setPaused(
+      settingsOpen || storyIntroOpen || avatarCreatorOpen
+    );
+  }, [settingsOpen, storyIntroOpen, avatarCreatorOpen]);
 
   const activeEncounter: EncounterContext =
     hud?.encounter ?? (DEFAULT_ENCOUNTER as EncounterContext);
   const anyModalOpen =
-    storyIntroOpen || shrineOpen || settingsOpen || Boolean(victorySummary);
+    storyIntroOpen ||
+    shrineOpen ||
+    settingsOpen ||
+    avatarCreatorOpen ||
+    Boolean(victorySummary);
 
   const handleCastResult = useCallback(
     (response: CastResponse, transcript: string) => {
@@ -340,8 +424,28 @@ export default function App() {
     toggleSetting("voiceCoachEnabled");
   }, [settings.voiceCoachEnabled, toggleSetting]);
 
+  const handleSaveAvatar = useCallback((dataUrl: string) => {
+    setAvatarDataUrl(dataUrl);
+    try {
+      window.localStorage.setItem(AVATAR_STORAGE_KEY, dataUrl);
+    } catch {
+      // Ignore storage quota errors
+    }
+    showTransientToast("Portrait", "Your Wizard Portrait is now active!", "crit");
+  }, [showTransientToast]);
+
+  const handleRemoveAvatar = useCallback(() => {
+    setAvatarDataUrl(null);
+    try {
+      window.localStorage.removeItem(AVATAR_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   const handlePlayAgain = useCallback(() => {
     setVictorySummary(null);
+    setZoneReviewPayload(null);
     setDojoIntroSeen(false);
     engineRef.current?.resetGame(false);
   }, []);
@@ -382,10 +486,35 @@ export default function App() {
         };
 
   const dojoTrained = hud?.dojo?.trained ?? hud?.dojoTrained;
+  const rawDojo = hud?.dojo as
+    | { activeStage?: 0 | 1 | 2 | 3; stagePrompt?: string; active?: boolean }
+    | undefined;
+  const dojoActiveStage: 0 | 1 | 2 | 3 =
+    rawDojo?.activeStage !== undefined
+      ? rawDojo.activeStage
+      : !dojoTrained?.scout_sprite
+        ? 0
+        : !dojoTrained?.ward_golem
+          ? 1
+          : !dojoTrained?.critic_wisp
+            ? 2
+            : 3;
+  const dojoStageInfo = DOJO_STAGE_META[dojoActiveStage];
+  const dojoStageInstruction =
+    rawDojo?.stagePrompt || dojoStageInfo.fallbackPrompt;
+
   const showDojoCard =
     !anyModalOpen &&
     !hud?.tutorial?.active &&
     (Boolean(hud?.dojo?.active) || zoneId === 2);
+
+  const handleApplyDojoRecommended = useCallback(() => {
+    (
+      engineRef.current as unknown as {
+        applyDojoRecommended?: (familiarId?: FamiliarId) => void;
+      } | null
+    )?.applyDojoRecommended?.();
+  }, []);
 
   return (
     <div className="gg-app">
@@ -432,6 +561,9 @@ export default function App() {
         engineMode={effectiveEngineMode}
         muted={settings.muteSfx}
         musicEnabled={settings.musicEnabled}
+        avatarDataUrl={avatarDataUrl}
+        spiritAnimal={settings.spiritAnimal}
+        onOpenAvatarCreator={() => setAvatarCreatorOpen(true)}
         onJumpZone={handleJumpZone}
         onToggleMusic={() => toggleSetting("musicEnabled")}
         onToggleMute={() => toggleSetting("muteSfx")}
@@ -478,22 +610,32 @@ export default function App() {
         </aside>
       )}
 
-      {/* Compact Z2 Dojo Objective Card (top: 62px; left: 14px) */}
+      {/* Focused Z2 Dojo Objective Card (top: 62px; left: 14px) */}
       {showDojoCard && (
         <aside className="gg-panel gg-objective-card is-dojo" aria-label="Dojo Training">
           <div className="gg-objective-head">
             <Sparkles size={14} aria-hidden="true" />
-            <span>Dojo: Coach 3 Helpers</span>
+            <span>{dojoStageInfo.title}</span>
           </div>
+          <p className="gg-objective-text">{dojoStageInstruction}</p>
           <div className="gg-dojo-checks">
             {DOJO_HELPERS.map((fid) => {
               const meta = FAMILIAR_META_UI[fid];
               const trained = Boolean(dojoTrained?.[fid]);
+              const isFocused = dojoStageInfo.activeHelper === fid;
               return (
                 <span
                   key={fid}
-                  className={`gg-dojo-check ${trained ? "is-done" : ""}`}
-                  style={{ borderColor: trained ? "#34D399" : `${meta.color}66` }}
+                  className={`gg-dojo-check ${trained ? "is-done" : ""} ${
+                    isFocused ? "is-focused" : ""
+                  }`}
+                  style={{
+                    borderColor: trained
+                      ? "#34D399"
+                      : isFocused
+                        ? "#FBBF24"
+                        : `${meta.color}66`,
+                  }}
                 >
                   <span style={{ color: meta.color }}>{meta.shape}</span>
                   <span>{meta.short}</span>
@@ -503,6 +645,16 @@ export default function App() {
             })}
           </div>
           <div className="gg-objective-actions">
+            {dojoActiveStage < 3 && (
+              <button
+                type="button"
+                className="gg-quick-chip gg-dojo-recommend-btn"
+                onClick={handleApplyDojoRecommended}
+              >
+                <Sparkles size={13} aria-hidden="true" />
+                <span>Recommended &amp; Explain</span>
+              </button>
+            )}
             <button
               type="button"
               className="gg-quick-chip chip-verification"
@@ -596,6 +748,16 @@ export default function App() {
         />
       </div>
 
+      {/* Opt-In After-Zone Plain-English Coaching Prompt & Scroll */}
+      <ZoneReviewModal
+        payload={zoneReviewPayload}
+        byokApiKey={byokApiKey}
+        voiceCoachEnabled={settings.voiceCoachEnabled}
+        onSpeakSummary={handleSpeakStoryNarration}
+        onCancelVoice={() => engineRef.current?.cancelVoiceCoach()}
+        onDismiss={() => setZoneReviewPayload(null)}
+      />
+
       {/* Medieval Illuminated-Manuscript Chronicle Scroll (Chapter 1 & Chapter 2) */}
       <StoryOnboardingModal
         open={storyIntroOpen}
@@ -605,11 +767,29 @@ export default function App() {
         speechSupported={voice.speechSupported}
         classroomSilentMode={settings.classroomSilentMode}
         voiceCoachEnabled={settings.voiceCoachEnabled}
+        playerElement={settings.playerElement}
+        spiritAnimal={settings.spiritAnimal}
+        avatarDataUrl={avatarDataUrl}
+        onSelectElement={(el) => updateSetting("playerElement", el)}
+        onSelectAnimal={(animal) => updateSetting("spiritAnimal", animal)}
+        onOpenAvatarCreator={() => setAvatarCreatorOpen(true)}
         onEnableMic={handleEnableMicFromIntro}
         onPlaySilent={handlePlaySilentFromIntro}
         onSpeakNarration={handleSpeakStoryNarration}
         onToggleVoiceCoach={handleToggleVoiceCoachFromScroll}
         onComplete={handleCompleteStoryIntro}
+      />
+
+      {/* Optional Photo-to-Wizard Avatar Creator Modal */}
+      <AvatarCreatorModal
+        open={avatarCreatorOpen}
+        element={settings.playerElement}
+        spiritAnimal={settings.spiritAnimal}
+        byokApiKey={byokApiKey}
+        currentAvatarUrl={avatarDataUrl}
+        onSaveAvatar={handleSaveAvatar}
+        onRemoveAvatar={handleRemoveAvatar}
+        onClose={() => setAvatarCreatorOpen(false)}
       />
 
       {/* Single-Screen Summoning Shrine Console */}
@@ -644,6 +824,16 @@ export default function App() {
         totalXp={victorySummary?.totalXp ?? hud?.xp ?? 0}
         criticalCasts={victorySummary?.criticalCasts ?? 0}
         totalCasts={victorySummary?.totalCasts ?? 0}
+        playerElement={settings.playerElement}
+        spiritAnimal={settings.spiritAnimal}
+        avatarDataUrl={avatarDataUrl}
+        castHistory={
+          (
+            victorySummary as
+              | (VictorySummary & { castHistory?: ZoneReviewCastEntry[] })
+              | null
+          )?.castHistory
+        }
         habits={{
           clear_goal: Math.round(
             (victorySummary?.habitMastery.clear_goal.avgScore ?? 0.85) * 100

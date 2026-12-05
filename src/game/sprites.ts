@@ -2,6 +2,7 @@
 // Crisp obsidian ink outlines, faceted cel shading, luminous eyes, holographic scanlines on Mirages.
 
 import { PALETTE, RUNE_SPECS, drawRuneShape, type HabitRuneKey } from './palette.ts';
+import type { ProtectionRing, SpiritAnimal } from './types.ts';
 
 export interface WizardRenderState {
   x: number;
@@ -98,6 +99,35 @@ function drawHoloScanlines(
   ctx.restore();
 }
 
+function wrapCalloutLines(text: string, maxCharsPerLine = 28): string[] {
+  const cleaned = text.trim().replace(/\s+/g, ' ');
+  if (!cleaned) return [''];
+  if (cleaned.length <= maxCharsPerLine) return [cleaned];
+
+  const words = cleaned.split(' ');
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    if (!current) {
+      current = word;
+    } else if (current.length + 1 + word.length <= maxCharsPerLine) {
+      current = `${current} ${word}`;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+
+  // Merge beyond 3 lines cleanly into line 3 if text is unusually long
+  if (lines.length > 3) {
+    const merged = [lines[0], lines[1], lines.slice(2).join(' ')];
+    return merged;
+  }
+  return lines;
+}
+
 function drawMicroCallout(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -109,19 +139,30 @@ function drawMicroCallout(
   ctx.font = '800 12px Inter, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const metrics = ctx.measureText(text);
-  const padX = 8;
-  const w = metrics.width + padX * 2;
-  const h = 21;
-  ctx.fillStyle = 'rgba(13, 17, 36, 0.92)';
+
+  const lines = wrapCalloutLines(text, 28);
+  const lineHeight = 15;
+  const padX = 10;
+  const padY = 5;
+  const maxLineWidth = Math.max(...lines.map((l) => ctx.measureText(l).width), 24);
+  const w = maxLineWidth + padX * 2;
+  const h = lines.length * lineHeight + padY * 2;
+  // Grow upward for multi-line bubbles so they never overlap the sprite below
+  const centerY = y - ((lines.length - 1) * lineHeight) / 2;
+
+  ctx.fillStyle = 'rgba(13, 17, 36, 0.94)';
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.roundRect(x - w / 2, y - h / 2, w, h, 6);
+  ctx.roundRect(x - w / 2, centerY - h / 2, w, h, 7);
   ctx.fill();
   ctx.stroke();
+
   ctx.fillStyle = color;
-  ctx.fillText(text, x, y + 0.5);
+  const firstLineY = centerY - ((lines.length - 1) * lineHeight) / 2 + 0.5;
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], x, firstLineY + i * lineHeight);
+  }
   ctx.restore();
 }
 
@@ -775,214 +816,495 @@ export function drawDojoLauncher(
 }
 
 /**
- * 4. Orbiting AI Familiars (Cyber-Falcon Scout ●, Obsidian-Rose Sentinel Ward ⬡, Emerald Truth-Prism Critic ▲)
+ * 4. Orbiting Spirit-Animal AI Familiars (owl, fox, wolf, dragon, cat)
+ *    Accented with each Familiar's role color & gear:
+ *    - Scout ●: Cyan compass / targeting reticle
+ *    - Ward ⬡: Berry hex-shield + active Guardrail Barrier Arc
+ *    - Critic ▲: Emerald truth-prism + rotating gold scholar ring
  */
 export function drawFamiliar(
   ctx: CanvasRenderingContext2D,
   f: FamiliarRenderState,
   time: number,
-  reducedMotion: boolean
+  reducedMotion: boolean,
+  animal: SpiritAnimal = 'owl'
 ): void {
   const bob = reducedMotion ? 0 : Math.sin(time * 4.2 + f.phase) * 3.5;
   const fx = f.x;
   const fy = f.y + bob;
 
+  const roleColor =
+    f.id === 'scout_sprite'
+      ? PALETTE.runeContext
+      : f.id === 'ward_golem'
+        ? PALETTE.runeConstraints
+        : PALETTE.runeVerification;
+  const roleGlow =
+    f.id === 'scout_sprite'
+      ? PALETTE.runeContextGlow
+      : f.id === 'ward_golem'
+        ? PALETTE.runeConstraintsGlow
+        : PALETTE.runeVerificationGlow;
+  const roleDark =
+    f.id === 'scout_sprite'
+      ? '#0E7490'
+      : f.id === 'ward_golem'
+        ? '#9D174D'
+        : '#047857';
+
+  const puffScale = f.id === 'critic_wisp' && f.state === 'MISBEHAVING' ? 1.26 : 1;
+
   ctx.save();
   drawGroundShadow(ctx, fx, f.y + 18, 12, 5);
 
-  if (f.id === 'scout_sprite') {
-    // Cyber-Falcon Scout: swept razor wings + cyan energy feathers + gold visor
-    const wingFlap = reducedMotion ? 0.15 : Math.sin(time * 13 + f.phase) * 0.35;
+  ctx.save();
+  ctx.translate(fx, fy);
+  ctx.scale(puffScale, puffScale);
 
-    // Swept left & right razor wings
-    ctx.fillStyle = PALETTE.runeContext;
-    ctx.strokeStyle = PALETTE.void;
-    ctx.lineWidth = 2;
-
-    ctx.save();
-    ctx.translate(fx - 7, fy);
-    ctx.rotate(-0.2 + wingFlap);
-    ctx.beginPath();
-    ctx.moveTo(0, -3);
-    ctx.lineTo(-16, -9);
-    ctx.lineTo(-12, 2);
-    ctx.lineTo(-3, 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(fx + 7, fy);
-    ctx.rotate(0.2 - wingFlap);
-    ctx.beginPath();
-    ctx.moveTo(0, -3);
-    ctx.lineTo(16, -9);
-    ctx.lineTo(12, 2);
-    ctx.lineTo(3, 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    // Sleek armored diamond chassis
-    ctx.fillStyle = '#0E7490';
-    ctx.beginPath();
-    ctx.moveTo(fx, fy - 12);
-    ctx.lineTo(fx + 9, fy);
-    ctx.lineTo(fx, fy + 11);
-    ctx.lineTo(fx - 9, fy);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Glowing golden cyber-visor
-    ctx.fillStyle = PALETTE.runeGoal;
-    ctx.beginPath();
-    ctx.moveTo(fx - 6, fy - 3);
-    ctx.lineTo(fx, fy - 6);
-    ctx.lineTo(fx + 6, fy - 3);
-    ctx.lineTo(fx, fy - 0.5);
-    ctx.closePath();
-    ctx.fill();
-
-    // Orbiting targeting reticle ring
-    ctx.strokeStyle = PALETTE.runeContextGlow;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(fx + 13, fy - 8, 4.5, 0, Math.PI * 2);
-    ctx.stroke();
-  } else if (f.id === 'ward_golem') {
-    // Obsidian-Rose Sentinel Ward: floating angular pauldrons + dark core + rose-berry ⬡ rune
-    ctx.fillStyle = PALETTE.golemShoulder;
-    ctx.strokeStyle = PALETTE.void;
-    ctx.lineWidth = 2.2;
-
-    // Left & right angular floating pauldrons
-    ctx.beginPath();
-    ctx.moveTo(fx - 18, fy - 5);
-    ctx.lineTo(fx - 11, fy - 11);
-    ctx.lineTo(fx - 9, fy + 6);
-    ctx.lineTo(fx - 16, fy + 8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(fx + 18, fy - 5);
-    ctx.lineTo(fx + 11, fy - 11);
-    ctx.lineTo(fx + 9, fy + 6);
-    ctx.lineTo(fx + 16, fy + 8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Armored hexagonal obsidian body
-    ctx.fillStyle = PALETTE.golemBody;
-    ctx.beginPath();
-    ctx.moveTo(fx - 10, fy - 13);
-    ctx.lineTo(fx + 10, fy - 13);
-    ctx.lineTo(fx + 12, fy + 3);
-    ctx.lineTo(fx + 6, fy + 13);
-    ctx.lineTo(fx - 6, fy + 13);
-    ctx.lineTo(fx - 12, fy + 3);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Glowing visor slit
-    ctx.fillStyle = PALETTE.runeConstraintsGlow;
-    ctx.fillRect(fx - 6, fy - 9, 12, 2.6);
-
-    // Rose-berry hex rune on chest
-    drawRuneShape(ctx, 'constraints', fx, fy + 3, 6, true, true);
-
-    // Active Guardrail Barrier Arc (or backwards when misbehaving)
-    if (f.state === 'ACTING' || f.state === 'SYNERGY_LINK' || f.state === 'MISBEHAVING') {
-      const baseAngle = f.shieldAngle ?? 0;
-      const angle = f.state === 'MISBEHAVING' ? baseAngle + Math.PI : baseAngle;
-      ctx.save();
-      ctx.strokeStyle = f.state === 'MISBEHAVING' ? PALETTE.feedbackMiscast : PALETTE.runeConstraints;
-      ctx.lineWidth = 5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(fx, fy, 25, angle - Math.PI / 3, angle + Math.PI / 3);
-      ctx.stroke();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(fx, fy, 25, angle - Math.PI / 4, angle + Math.PI / 4);
-      ctx.stroke();
-      ctx.restore();
-    }
-  } else {
-    // Emerald Truth-Prism Critic: octahedral crystal + twin gold orbital rings + truth eye
-    const puffScale = f.state === 'MISBEHAVING' ? 1.3 : 1;
-    ctx.save();
-    ctx.translate(fx, fy);
-    ctx.scale(puffScale, puffScale);
-
-    // Rotating gold scholar orbital ring
+  // Critic rotating gold scholar ring behind body
+  if (f.id === 'critic_wisp') {
     ctx.save();
     if (!reducedMotion) ctx.rotate(time * 1.8);
     ctx.strokeStyle = PALETTE.runeGoal;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.ellipse(0, 0, 16, 6, 0.45, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 19, 7, 0.4, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+  }
 
-    // Outer faceted emerald octahedron
-    ctx.fillStyle = PALETTE.runeVerification;
-    ctx.strokeStyle = PALETTE.void;
-    ctx.lineWidth = 2.4;
+  ctx.strokeStyle = PALETTE.void;
+  ctx.lineWidth = 2.2;
+  ctx.lineJoin = 'round';
+
+  if (animal === 'owl') {
+    const wingFlap = reducedMotion ? 0.15 : Math.sin(time * 11 + f.phase) * 0.34;
+    // Left & right feathered wings
+    for (const dir of [-1, 1]) {
+      ctx.save();
+      ctx.translate(dir * 9, 1);
+      ctx.rotate(dir * (0.25 - wingFlap));
+      ctx.fillStyle = roleColor;
+      ctx.beginPath();
+      ctx.moveTo(0, -4);
+      ctx.lineTo(dir * 13, -7);
+      ctx.lineTo(dir * 11, 5);
+      ctx.lineTo(dir * 2, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Plump armored owl body
+    ctx.fillStyle = roleDark;
     ctx.beginPath();
-    ctx.moveTo(0, -15);
-    ctx.lineTo(11, 0);
-    ctx.lineTo(0, 15);
-    ctx.lineTo(-11, 0);
+    ctx.ellipse(0, 1, 11, 12.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Ear tufts
+    ctx.fillStyle = roleColor;
+    ctx.beginPath();
+    ctx.moveTo(-9, -8);
+    ctx.lineTo(-12, -16);
+    ctx.lineTo(-3, -11);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Cel dark facet on right side
-    ctx.fillStyle = 'rgba(6, 78, 59, 0.35)';
     ctx.beginPath();
-    ctx.moveTo(0, -14);
-    ctx.lineTo(10, 0);
-    ctx.lineTo(0, 14);
+    ctx.moveTo(9, -8);
+    ctx.lineTo(12, -16);
+    ctx.lineTo(3, -11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Pale chest plumage
+    ctx.fillStyle = '#E2E8F0';
+    ctx.beginPath();
+    ctx.ellipse(0, 5, 6.5, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Large glowing owl eyes + amber beak
+    for (const ex of [-4.5, 4.5]) {
+      ctx.fillStyle = PALETTE.runeGoalGlow;
+      ctx.beginPath();
+      ctx.arc(ex, -3.5, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = PALETTE.void;
+      ctx.beginPath();
+      ctx.arc(ex, -3.5, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#F59E0B';
+    ctx.beginPath();
+    ctx.moveTo(-2.5, -0.5);
+    ctx.lineTo(2.5, -0.5);
+    ctx.lineTo(0, 3.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (animal === 'fox') {
+    const wag = reducedMotion ? 0 : Math.sin(time * 8 + f.phase) * 0.25;
+    // Fluffy curved tail with white tip
+    ctx.save();
+    ctx.translate(9, 6);
+    ctx.rotate(wag);
+    ctx.fillStyle = '#EA580C';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(14, -4, 12, -13);
+    ctx.quadraticCurveTo(5, -12, 2, -3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F8FAFC';
+    ctx.beginPath();
+    ctx.arc(11, -11, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Sleek sitting fox torso + role scarf
+    ctx.fillStyle = '#EA580C';
+    ctx.beginPath();
+    ctx.ellipse(0, 5, 9, 8.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Role-colored collar/scarf
+    ctx.fillStyle = roleColor;
+    ctx.beginPath();
+    ctx.roundRect(-8, -1, 16, 4.5, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tall pointed fox ears
+    for (const dir of [-1, 1]) {
+      ctx.fillStyle = '#EA580C';
+      ctx.beginPath();
+      ctx.moveTo(dir * 3, -9);
+      ctx.lineTo(dir * 10, -20);
+      ctx.lineTo(dir * 11, -7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = roleGlow;
+      ctx.beginPath();
+      ctx.moveTo(dir * 5, -10);
+      ctx.lineTo(dir * 9, -16);
+      ctx.lineTo(dir * 9.5, -9);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Triangular fox head & cream cheeks
+    ctx.fillStyle = '#F97316';
+    ctx.beginPath();
+    ctx.moveTo(0, -12);
+    ctx.lineTo(11, -5);
+    ctx.lineTo(0, 2);
+    ctx.lineTo(-11, -5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FEF3C7';
+    ctx.beginPath();
+    ctx.moveTo(-7, -4);
+    ctx.lineTo(0, 1.5);
+    ctx.lineTo(7, -4);
+    ctx.lineTo(0, -2);
     ctx.closePath();
     ctx.fill();
 
-    // Bright inner truth-eye core
-    ctx.fillStyle = PALETTE.runeVerificationGlow;
-    ctx.beginPath();
-    ctx.moveTo(0, -6);
-    ctx.lineTo(5, 0);
-    ctx.lineTo(0, 6);
-    ctx.lineTo(-5, 0);
-    ctx.closePath();
-    ctx.fill();
-
+    // Eyes & tiny nose
     ctx.fillStyle = PALETTE.void;
     ctx.beginPath();
-    ctx.arc(0, 0, 2, 0, Math.PI * 2);
+    ctx.arc(-4.2, -5.5, 1.7, 0, Math.PI * 2);
+    ctx.arc(4.2, -5.5, 1.7, 0, Math.PI * 2);
+    ctx.arc(0, -0.5, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (animal === 'wolf') {
+    // Noble lupine spirit wolf with mane ruff & glowing eyes
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.moveTo(-11, 11);
+    ctx.lineTo(-10, -1);
+    ctx.lineTo(10, -1);
+    ctx.lineTo(11, 11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Spiked silver-role mane ruff
+    ctx.fillStyle = roleColor;
+    ctx.beginPath();
+    ctx.moveTo(-12, 1);
+    ctx.lineTo(-7, -4);
+    ctx.lineTo(0, 5);
+    ctx.lineTo(7, -4);
+    ctx.lineTo(12, 1);
+    ctx.lineTo(6, 7);
+    ctx.lineTo(0, 9);
+    ctx.lineTo(-6, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Pointed wolf ears
+    for (const dir of [-1, 1]) {
+      ctx.fillStyle = '#64748B';
+      ctx.beginPath();
+      ctx.moveTo(dir * 4, -10);
+      ctx.lineTo(dir * 9, -20);
+      ctx.lineTo(dir * 11, -8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Angular wolf head + snout
+    ctx.fillStyle = '#64748B';
+    ctx.beginPath();
+    ctx.moveTo(0, -14);
+    ctx.lineTo(11, -7);
+    ctx.lineTo(8, 0);
+    ctx.lineTo(0, 3);
+    ctx.lineTo(-8, 0);
+    ctx.lineTo(-11, -7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Fierce glowing role-colored eyes
+    ctx.fillStyle = roleGlow;
+    ctx.beginPath();
+    ctx.moveTo(-6.5, -7);
+    ctx.lineTo(-2, -5.5);
+    ctx.lineTo(-5.5, -4);
+    ctx.closePath();
+    ctx.moveTo(6.5, -7);
+    ctx.lineTo(2, -5.5);
+    ctx.lineTo(5.5, -4);
+    ctx.closePath();
     ctx.fill();
 
+    // Snout nose
+    ctx.fillStyle = PALETTE.void;
+    ctx.beginPath();
+    ctx.arc(0, 0.5, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (animal === 'dragon') {
+    const wingFlap = reducedMotion ? 0.15 : Math.sin(time * 10 + f.phase) * 0.35;
+    // Bat-like crystalline dragon wings
+    for (const dir of [-1, 1]) {
+      ctx.save();
+      ctx.translate(dir * 7, -1);
+      ctx.rotate(dir * (0.2 - wingFlap));
+      ctx.fillStyle = roleColor;
+      ctx.beginPath();
+      ctx.moveTo(0, -3);
+      ctx.lineTo(dir * 16, -12);
+      ctx.lineTo(dir * 14, 1);
+      ctx.lineTo(dir * 8, -2);
+      ctx.lineTo(dir * 6, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Scaled dragon body + golden belly plates
+    ctx.fillStyle = roleDark;
+    ctx.beginPath();
+    ctx.ellipse(0, 3, 9.5, 10.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = PALETTE.runeGoal;
+    ctx.beginPath();
+    ctx.ellipse(0, 5, 5, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Swept draconic horns
+    ctx.fillStyle = '#FDE047';
+    for (const dir of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(dir * 4, -10);
+      ctx.lineTo(dir * 10, -20);
+      ctx.lineTo(dir * 8, -8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Angular dragon head
+    ctx.fillStyle = roleDark;
+    ctx.beginPath();
+    ctx.moveTo(0, -13);
+    ctx.lineTo(9, -7);
+    ctx.lineTo(6, 0);
+    ctx.lineTo(-6, 0);
+    ctx.lineTo(-9, -7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Luminous dragon eyes
+    ctx.fillStyle = '#FDE047';
+    ctx.beginPath();
+    ctx.arc(-3.8, -6.5, 2, 0, Math.PI * 2);
+    ctx.arc(3.8, -6.5, 2, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // animal === 'cat': sleek astral spirit cat with curving tail, whiskers & collar gem
+    const tailSway = reducedMotion ? 0 : Math.sin(time * 6 + f.phase) * 3;
+    ctx.strokeStyle = '#1E1B4B';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(7, 8);
+    ctx.quadraticCurveTo(16, 4, 14 + tailSway, -6);
+    ctx.stroke();
+    ctx.strokeStyle = PALETTE.void;
+    ctx.lineWidth = 2.2;
+
+    // Cat body
+    ctx.fillStyle = '#312E81';
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 8.5, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Role collar & gem
+    ctx.fillStyle = roleColor;
+    ctx.beginPath();
+    ctx.roundRect(-7, -0.5, 14, 4, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.runeGoal;
+    ctx.beginPath();
+    ctx.arc(0, 2.2, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sharp triangular cat ears
+    for (const dir of [-1, 1]) {
+      ctx.fillStyle = '#312E81';
+      ctx.beginPath();
+      ctx.moveTo(dir * 3, -9);
+      ctx.lineTo(dir * 9.5, -18.5);
+      ctx.lineTo(dir * 10, -7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = roleGlow;
+      ctx.beginPath();
+      ctx.moveTo(dir * 5, -10);
+      ctx.lineTo(dir * 8.5, -15);
+      ctx.lineTo(dir * 8.5, -9);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Round feline head
+    ctx.fillStyle = '#312E81';
+    ctx.beginPath();
+    ctx.arc(0, -6, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing slit eyes + pink nose + whiskers
+    ctx.fillStyle = roleGlow;
+    ctx.beginPath();
+    ctx.ellipse(-3.8, -6.5, 2.2, 2.6, 0, 0, Math.PI * 2);
+    ctx.ellipse(3.8, -6.5, 2.2, 2.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PALETTE.void;
+    ctx.fillRect(-4.3, -8.5, 1, 4);
+    ctx.fillRect(3.3, -8.5, 1, 4);
+
+    ctx.fillStyle = '#F472B6';
+    ctx.beginPath();
+    ctx.arc(0, -3.5, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-7, -4);
+    ctx.lineTo(-13, -5);
+    ctx.moveTo(-7, -2.5);
+    ctx.lineTo(-13, -1.5);
+    ctx.moveTo(7, -4);
+    ctx.lineTo(13, -5);
+    ctx.moveTo(7, -2.5);
+    ctx.lineTo(13, -1.5);
+    ctx.stroke();
+  }
+
+  // Role-specific floating gear emblem
+  if (f.id === 'scout_sprite') {
+    // Cyan compass / targeting reticle orbiting top-right
+    ctx.strokeStyle = PALETTE.runeContextGlow;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(14, -11, 5.2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(14, -17.5);
+    ctx.lineTo(14, -4.5);
+    ctx.moveTo(7.5, -11);
+    ctx.lineTo(20.5, -11);
+    ctx.stroke();
+  } else if (f.id === 'ward_golem') {
+    // Berry hex-shield emblem on chest
+    drawRuneShape(ctx, 'constraints', 0, 7, 5.2, true, true);
+  } else {
+    // Emerald floating truth-prism hovering top-right
+    ctx.fillStyle = PALETTE.runeVerification;
+    ctx.strokeStyle = PALETTE.void;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(14, -18);
+    ctx.lineTo(19, -11);
+    ctx.lineTo(14, -4);
+    ctx.lineTo(9, -11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.restore();
+
+  // Ward Active Guardrail Barrier Arc (drawn unscaled around familiar)
+  if (
+    f.id === 'ward_golem' &&
+    (f.state === 'ACTING' || f.state === 'SYNERGY_LINK' || f.state === 'MISBEHAVING')
+  ) {
+    const baseAngle = f.shieldAngle ?? 0;
+    const angle = f.state === 'MISBEHAVING' ? baseAngle + Math.PI : baseAngle;
+    ctx.save();
+    ctx.strokeStyle = f.state === 'MISBEHAVING' ? PALETTE.feedbackMiscast : PALETTE.runeConstraints;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 25, angle - Math.PI / 3, angle + Math.PI / 3);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(fx, fy, 25, angle - Math.PI / 4, angle + Math.PI / 4);
+    ctx.stroke();
     ctx.restore();
   }
 
   // Callout tag
   if (f.callout) {
-    const badgeColor =
-      f.state === 'MISBEHAVING'
-        ? PALETTE.feedbackMiscast
-        : f.id === 'scout_sprite'
-          ? PALETTE.runeContext
-          : f.id === 'ward_golem'
-            ? PALETTE.runeConstraints
-            : PALETTE.runeVerification;
-    drawMicroCallout(ctx, fx, fy - 29, f.callout, badgeColor);
+    const badgeColor = f.state === 'MISBEHAVING' ? PALETTE.feedbackMiscast : roleColor;
+    drawMicroCallout(ctx, fx, fy - 31, f.callout, badgeColor);
   }
 
   ctx.restore();
@@ -1416,6 +1738,118 @@ export function drawHydra(
 
     ctx.restore();
   }
+
+  ctx.restore();
+}
+
+/**
+ * 7. Elemental Protection Ring (follows player smoothly with Guardrails; stays pinned stationary without!)
+ */
+export function drawProtectionRing(
+  ctx: CanvasRenderingContext2D,
+  ring: ProtectionRing,
+  time: number,
+  reducedMotion: boolean
+): void {
+  const fade = ring.life < 0.8 ? Math.max(0.15, ring.life / 0.8) : 1;
+  const paletteMap = {
+    fire: { primary: '#F97316', glow: '#FDE047', fill: 'rgba(249, 115, 22, 0.13)' },
+    thunder: { primary: '#38BDF8', glow: '#FDE047', fill: 'rgba(56, 189, 248, 0.13)' },
+    water: { primary: '#0EA5E9', glow: '#BAE6FD', fill: 'rgba(14, 165, 233, 0.14)' },
+    rock: { primary: '#D97706', glow: '#D6D3D1', fill: 'rgba(217, 119, 6, 0.13)' },
+  } as const;
+  const colors = paletteMap[ring.element];
+  const r = ring.radius;
+  const spin = reducedMotion ? 0 : time * (ring.element === 'thunder' ? 2.4 : 1.3);
+
+  ctx.save();
+  ctx.globalAlpha = fade;
+  ctx.translate(ring.x, ring.y);
+
+  // Soft interior fill
+  ctx.fillStyle = colors.fill;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer elemental aura ring
+  ctx.strokeStyle = colors.primary;
+  ctx.lineWidth = ring.safeForPlayer ? 4.5 : 5.5;
+  if (!ring.safeForPlayer) {
+    ctx.setLineDash([10, 6]);
+  }
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Inner luminous rim
+  ctx.strokeStyle = ring.safeForPlayer ? colors.glow : PALETTE.feedbackMiscast;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Elemental ornaments orbiting the rim
+  const nodeCount = ring.element === 'rock' ? 6 : 8;
+  for (let i = 0; i < nodeCount; i++) {
+    const a = spin + (Math.PI * 2 * i) / nodeCount;
+    const nx = Math.cos(a) * r;
+    const ny = Math.sin(a) * r;
+
+    if (ring.element === 'fire') {
+      const flicker = reducedMotion ? 0 : Math.sin(time * 14 + i * 1.9) * 2.5;
+      ctx.fillStyle = i % 2 === 0 ? '#F97316' : '#FDE047';
+      ctx.beginPath();
+      ctx.moveTo(nx, ny - 8 - flicker);
+      ctx.lineTo(nx + 5, ny + 3);
+      ctx.lineTo(nx - 5, ny + 3);
+      ctx.closePath();
+      ctx.fill();
+    } else if (ring.element === 'thunder') {
+      const nextA = a + 0.35;
+      const midA = a + 0.175;
+      const jag = reducedMotion ? 4 : Math.sin(time * 24 + i * 3) * 7;
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(nx, ny);
+      ctx.lineTo(Math.cos(midA) * (r + jag), Math.sin(midA) * (r + jag));
+      ctx.lineTo(Math.cos(nextA) * r, Math.sin(nextA) * r);
+      ctx.stroke();
+    } else if (ring.element === 'water') {
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.72)';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(nx, ny, 4.5 + (i % 2) * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Rock faceted boulders orbiting rim
+      ctx.save();
+      ctx.translate(nx, ny);
+      ctx.rotate(a + Math.PI / 2);
+      ctx.fillStyle = i % 2 === 0 ? '#78716C' : '#A8A29E';
+      ctx.strokeStyle = PALETTE.void;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-6, -3);
+      ctx.lineTo(0, -6);
+      ctx.lineTo(6, -2);
+      ctx.lineTo(4, 5);
+      ctx.lineTo(-5, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Status tag at bottom of ring
+  const label = ring.safeForPlayer ? '🛡️ SAFE RING' : '⚠️ PINNED RING!';
+  const labelColor = ring.safeForPlayer ? PALETTE.runeVerificationGlow : PALETTE.feedbackMiscast;
+  drawMicroCallout(ctx, 0, r + 15, label, labelColor);
 
   ctx.restore();
 }

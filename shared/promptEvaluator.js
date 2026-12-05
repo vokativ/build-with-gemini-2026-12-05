@@ -30,6 +30,17 @@ export function humanizeLabel(str) {
   return str.replace(/_/g, " ").replace(/\s+/g, " ").trim();
 }
 
+const RECOMMENDED_EXPLAIN_RE =
+  /\b(recommend|recommended|suggest|explain|auto|default setting|best setting|show me how)\b/i;
+
+/**
+ * Detects when a player asks the Archmage to apply and explain the recommended Dojo setup.
+ */
+export function isRecommendedExplainRequest(transcript) {
+  if (typeof transcript !== "string") return false;
+  return RECOMMENDED_EXPLAIN_RE.test(transcript);
+}
+
 const ACTION_VERBS_RE =
   /\b(cast|blast|strike|freeze|frost|fire|flame|solar|bolt|beam|spark|lightning|shield|ward|protect|block|guard|scan|reveal|dispel|verify|check|confirm|heal|summon|stun|slow|focus|hit|banish|tame|clarify|calm|mark|tag|pop|ping|deflect|aim|launch|send|throw|track|intercept|lock|inspect)\b/gi;
 
@@ -362,7 +373,7 @@ export function computeHighlights(transcript, encounterInput = {}) {
  */
 export function buildDeterministicCoachTip(outcome, miscastCause, encounterInput = {}) {
   const encounter = { ...DEFAULT_ENCOUNTER, ...encounterInput };
-  const target = humanizeLabel(encounter.targetName || "the target");
+  const target = humanizeLabel(encounter.targetName || "Imp");
   const weakSpot = humanizeLabel(encounter.targetWeakSpot || "glowing core");
   const rawHazard =
     Array.isArray(encounter.hazards) && encounter.hazards.length > 0
@@ -773,7 +784,7 @@ export function evaluateFamiliarSwarmLocally(config, fallbackReason = "no_api_ke
 export function detectDojoFamiliarCoaching(transcript) {
   const analysis = analyzePromptLocally(transcript, {
     zoneId: "zone2_dojo",
-    targetName: "Dojo Target",
+    targetName: "Dummy",
     targetWeakSpot: "glowing rune",
     hazards: ["butterflies", "test bubbles", "holo decoys"],
     activeFamiliars: ["scout_sprite", "ward_golem", "critic_wisp"],

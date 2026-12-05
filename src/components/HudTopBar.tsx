@@ -10,6 +10,15 @@ import {
 } from "lucide-react";
 
 import type { ZoneId } from "../game/types";
+import type { SpiritAnimal } from "../hooks/useSettings";
+
+const ANIMAL_EMOJI: Record<SpiritAnimal, string> = {
+  owl: "🦉",
+  fox: "🦊",
+  wolf: "🐺",
+  dragon: "🐉",
+  cat: "🐱",
+};
 
 export interface BossHudInfo {
   name: string;
@@ -34,6 +43,9 @@ export interface HudTopBarProps {
   engineMode: "live" | "simulator";
   muted: boolean;
   musicEnabled: boolean;
+  avatarDataUrl?: string | null;
+  spiritAnimal?: SpiritAnimal;
+  onOpenAvatarCreator?: () => void;
   onJumpZone: (zoneId: ZoneId) => void;
   onToggleMusic: () => void;
   onToggleMute: () => void;
@@ -65,6 +77,9 @@ export function HudTopBar({
   engineMode,
   muted,
   musicEnabled,
+  avatarDataUrl,
+  spiritAnimal = "owl",
+  onOpenAvatarCreator,
   onJumpZone,
   onToggleMusic,
   onToggleMute,
@@ -77,8 +92,32 @@ export function HudTopBar({
   return (
     <>
       <header className="gg-hud-top" aria-label="Game Status HUD">
-        {/* Left: Consolidated Single Capsule (♥ 5 | MP 100 | Lv.1) */}
+        {/* Left: Optional Wizard Avatar Portrait + Consolidated Single Capsule (♥ 5 | MP 100 | Lv.1) */}
         <div className="gg-hud-left">
+          {onOpenAvatarCreator && (
+            <button
+              type="button"
+              className={`gg-hud-avatar-btn ${avatarDataUrl ? "has-avatar" : ""}`}
+              onClick={onOpenAvatarCreator}
+              title={
+                avatarDataUrl
+                  ? "Wizard Portrait — click to customize"
+                  : "Create Optional Wizard Avatar"
+              }
+              aria-label="Open Wizard Avatar Creator"
+            >
+              {avatarDataUrl ? (
+                <img
+                  src={avatarDataUrl}
+                  alt="Your Wizard Portrait"
+                  className="gg-hud-avatar-img"
+                />
+              ) : (
+                <span aria-hidden="true">{ANIMAL_EMOJI[spiritAnimal]}</span>
+              )}
+            </button>
+          )}
+
           <div
             className="gg-panel gg-stat-capsule"
             aria-label={`Resolve ${resolve}/${maxResolve}, Mana ${Math.round(mana)}/${maxMana}, Level ${level}`}

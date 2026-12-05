@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import {
   Mic,
   Keyboard,
@@ -12,7 +12,9 @@ import {
   Shield,
   Target,
   ScrollText,
+  Camera,
 } from "lucide-react";
+import type { PlayerElement, SpiritAnimal } from "../hooks/useSettings";
 import type { MicPermissionState } from "../hooks/useVoiceCaster";
 
 export interface StoryOnboardingModalProps {
@@ -23,6 +25,12 @@ export interface StoryOnboardingModalProps {
   speechSupported: boolean;
   classroomSilentMode: boolean;
   voiceCoachEnabled: boolean;
+  playerElement: PlayerElement;
+  spiritAnimal: SpiritAnimal;
+  avatarDataUrl?: string | null;
+  onSelectElement: (element: PlayerElement) => void;
+  onSelectAnimal: (animal: SpiritAnimal) => void;
+  onOpenAvatarCreator?: () => void;
   onEnableMic: () => void;
   onPlaySilent: () => void;
   onSpeakNarration: (text: string) => void;
@@ -97,6 +105,30 @@ const COUNCIL_HELPERS = [
   },
 ];
 
+const ELEMENT_OPTIONS: Array<{
+  id: PlayerElement;
+  emoji: string;
+  label: string;
+  accent: string;
+}> = [
+  { id: "fire", emoji: "🔥", label: "Fire", accent: "#B45309" },
+  { id: "thunder", emoji: "⚡", label: "Thunder", accent: "#7E22CE" },
+  { id: "water", emoji: "💧", label: "Water", accent: "#0369A1" },
+  { id: "rock", emoji: "🪨", label: "Rock", accent: "#57534E" },
+];
+
+const ANIMAL_OPTIONS: Array<{
+  id: SpiritAnimal;
+  emoji: string;
+  label: string;
+}> = [
+  { id: "owl", emoji: "🦉", label: "Owl" },
+  { id: "fox", emoji: "🦊", label: "Fox" },
+  { id: "wolf", emoji: "🐺", label: "Wolf" },
+  { id: "dragon", emoji: "🐉", label: "Dragon" },
+  { id: "cat", emoji: "🐱", label: "Cat" },
+];
+
 function CornerFlourish({ position }: { position: "tl" | "tr" | "bl" | "br" }) {
   return (
     <svg
@@ -137,24 +169,19 @@ export function StoryOnboardingModal({
   speechSupported,
   classroomSilentMode,
   voiceCoachEnabled,
+  playerElement,
+  spiritAnimal,
+  avatarDataUrl,
+  onSelectElement,
+  onSelectAnimal,
+  onOpenAvatarCreator,
   onEnableMic,
   onPlaySilent,
   onSpeakNarration,
   onToggleVoiceCoach,
   onComplete,
 }: StoryOnboardingModalProps) {
-  const voiceCoachRef = useRef(voiceCoachEnabled);
-  voiceCoachRef.current = voiceCoachEnabled;
-
   const narrationText = CHAPTER_NARRATIONS[chapter];
-
-  // Trigger Archmage narration whenever Chapter 1 or Chapter 2 opens
-  useEffect(() => {
-    if (!open) return;
-    if (voiceCoachRef.current) {
-      onSpeakNarration(narrationText);
-    }
-  }, [open, chapter, narrationText, onSpeakNarration]);
 
   useEffect(() => {
     if (!open) return;
@@ -314,6 +341,61 @@ export function StoryOnboardingModal({
                 ))}
               </div>
 
+              {/* Compact Medieval Element & Spirit Animal Pickers */}
+              <section
+                className="gg-affinity-strip"
+                aria-label="Choose Element and Spirit Animal"
+              >
+                <div className="gg-affinity-group">
+                  <span className="gg-affinity-label">Element</span>
+                  <div className="gg-affinity-badges" role="radiogroup" aria-label="Spell Element">
+                    {ELEMENT_OPTIONS.map((opt) => {
+                      const active = playerElement === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          className={`gg-affinity-badge ${active ? "is-selected" : ""}`}
+                          style={
+                            active
+                              ? { borderColor: opt.accent, color: opt.accent }
+                              : undefined
+                          }
+                          onClick={() => onSelectElement(opt.id)}
+                        >
+                          <span aria-hidden="true">{opt.emoji}</span>
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="gg-affinity-group">
+                  <span className="gg-affinity-label">Spirit Animal</span>
+                  <div className="gg-affinity-badges" role="radiogroup" aria-label="Helper Spirit Animal">
+                    {ANIMAL_OPTIONS.map((opt) => {
+                      const active = spiritAnimal === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          className={`gg-affinity-badge ${active ? "is-selected" : ""}`}
+                          onClick={() => onSelectAnimal(opt.id)}
+                        >
+                          <span aria-hidden="true">{opt.emoji}</span>
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+
               {/* Voice Conduit (Mic Permission & Warm-Up) + Silent Tome Strip */}
               <section
                 className="gg-conduit-strip"
@@ -350,6 +432,29 @@ export function StoryOnboardingModal({
                         : "Silent Tome (Keyboard)"}
                     </span>
                   </button>
+
+                  {onOpenAvatarCreator && (
+                    <button
+                      type="button"
+                      className="gg-avatar-optin-btn"
+                      onClick={onOpenAvatarCreator}
+                    >
+                      {avatarDataUrl ? (
+                        <img
+                          src={avatarDataUrl}
+                          alt=""
+                          className="gg-avatar-optin-thumb"
+                        />
+                      ) : (
+                        <Camera size={14} aria-hidden="true" />
+                      )}
+                      <span>
+                        {avatarDataUrl
+                          ? "Edit Wizard Avatar"
+                          : "Create Wizard Avatar (Optional)"}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="gg-conduit-status">

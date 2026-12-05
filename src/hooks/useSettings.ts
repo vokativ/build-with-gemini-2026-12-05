@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 export type CastModePreference = "auto" | "simulator" | "live";
+export type PlayerElement = "fire" | "thunder" | "water" | "rock";
+export type SpiritAnimal = "owl" | "fox" | "wolf" | "dragon" | "cat";
 
 export interface AppSettings {
   classroomSilentMode: boolean;
@@ -12,10 +14,15 @@ export interface AppSettings {
   showQuickCastChips: boolean;
   castMode: CastModePreference;
   enableAiTips: boolean;
+  playerElement: PlayerElement;
+  spiritAnimal: SpiritAnimal;
 }
 
 const BYOK_STORAGE_KEY = "gg_byok_gemini_key";
-const SETTINGS_STORAGE_KEY = "gg_settings_v3";
+const SETTINGS_STORAGE_KEY = "gg_settings_v4";
+
+const VALID_ELEMENTS: PlayerElement[] = ["fire", "thunder", "water", "rock"];
+const VALID_ANIMALS: SpiritAnimal[] = ["owl", "fox", "wolf", "dragon", "cat"];
 
 function getDefaultSettings(): AppSettings {
   return {
@@ -27,7 +34,9 @@ function getDefaultSettings(): AppSettings {
     captionsAlwaysOn: true,
     showQuickCastChips: true,
     castMode: "auto",
-    enableAiTips: false,
+    enableAiTips: true,
+    playerElement: "fire",
+    spiritAnimal: "owl",
   };
 }
 
@@ -47,6 +56,14 @@ function loadSettings(): AppSettings {
         parsed.castMode === "live"
           ? parsed.castMode
           : defaults.castMode,
+      playerElement:
+        parsed.playerElement && VALID_ELEMENTS.includes(parsed.playerElement)
+          ? parsed.playerElement
+          : defaults.playerElement,
+      spiritAnimal:
+        parsed.spiritAnimal && VALID_ANIMALS.includes(parsed.spiritAnimal)
+          ? parsed.spiritAnimal
+          : defaults.spiritAnimal,
     };
   } catch {
     return defaults;

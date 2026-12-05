@@ -16,7 +16,7 @@ import {
 
 const DECISIONS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/decisions";
 const DECISIONS_TIMEOUT_MS = 4000;
-const TIP_TIMEOUT_MS = 700;
+const TIP_TIMEOUT_MS = 1200;
 
 function withTimeout(promise, ms) {
   let timer;
@@ -66,20 +66,27 @@ async function callGeminiDecisions(apiKey, payload) {
 }
 
 /**
- * Optional 1-line miscast coaching tip via `gemini-3.5-flash-lite` (700ms timeout).
+ * Optional 1-2 sentence wizard mentor coaching tip via `gemini-3.5-flash-lite` (1200ms timeout).
  * Returns null on timeout/error so the deterministic 0ms tip is preserved.
  */
-async function generateOptionalAiTip(apiKey, transcript, encounter, miscastCause) {
+async function generateOptionalAiTip(
+  apiKey,
+  transcript,
+  encounter,
+  miscastCause,
+  outcome = "miscast"
+) {
   try {
     const tipModel = process.env.GEMINI_TIP_MODEL?.trim() || AI_MODELS.TIPS_DEFAULT;
     const ai = new GoogleGenAI({ apiKey });
     const prompt = [
-      "You are an astral wizard mentor in an all-ages RPG.",
-      "Write ONE crisp coaching sentence (max 12 words) to improve the spell prompt.",
+      "You are a warm, wise elderly British fantasy wizard mentor (Gandalf/Dumbledore cadence) in an all-ages RPG.",
+      "Write 1 to 2 crisp, encouraging sentences (max 24 words total) referencing what the apprentice actually said and how to level up the spell.",
       "Never use violent words like kill, die, blood, destroy, or damage.",
+      `Cast outcome: ${outcome}.`,
       `Target: ${encounter.targetName} (weak spot: ${encounter.targetWeakSpot}).`,
-      `Missing habit: ${miscastCause}.`,
-      `Player tried: "${transcript}"`,
+      `Missing habit to add: ${miscastCause}.`,
+      `Apprentice said: "${transcript}"`,
     ].join(" ");
 
     const response = await withTimeout(
@@ -87,8 +94,8 @@ async function generateOptionalAiTip(apiKey, transcript, encounter, miscastCause
         model: tipModel,
         contents: prompt,
         config: {
-          maxOutputTokens: 45,
-          temperature: 0.4,
+          maxOutputTokens: 70,
+          temperature: 0.45,
         },
       }),
       TIP_TIMEOUT_MS
@@ -97,7 +104,7 @@ async function generateOptionalAiTip(apiKey, transcript, encounter, miscastCause
     const text = (response?.text || "").replace(/\s+/g, " ").trim();
     if (!text) return null;
     if (/\b(kill|die|blood|destroy|damage)\b/i.test(text)) return null;
-    return text.slice(0, 140);
+    return text.slice(0, 220);
   } catch {
     return null;
   }
@@ -236,12 +243,16 @@ export async function evaluateCast({
     );
 
     let coachTip = outcomeData.coachTip;
-    if (outcomeData.outcome === "miscast" && options?.enableAiTips === true) {
+    if (
+      (outcomeData.outcome === "miscast" || outcomeData.outcome === "solid") &&
+      options?.enableAiTips !== false
+    ) {
       const aiTip = await generateOptionalAiTip(
         apiKey,
         transcript,
         mergedEncounter,
-        outcomeData.miscastCause
+        outcomeData.miscastCause,
+        outcomeData.outcome
       );
       if (aiTip) coachTip = aiTip;
     }
