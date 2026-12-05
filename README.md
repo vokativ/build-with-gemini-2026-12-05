@@ -7,8 +7,8 @@
 ![Genie Grimoire — Sunlit Zelda-Style Observatory Meadow](docs/screenshots/02-zone1-meadow.png)
 
 ### Guides & Quick Links
-- **[Self-Hosting & AI-Tool Setup Guide](docs/SELF_HOSTING_AND_AI_SETUP.md)** — Copy-paste AI preflight prompt, software checklist, local/Cloud Run setup, and how to get a Gemini API key.
-- **[Teacher Classroom Guide (HTML — Printable & Interactive)](docs/teacher-guide.html)** | **[Markdown Companion](docs/TEACHER_CLASSROOM_GUIDE.md)** — 20–30 minute non-technical lesson plan with screenshots, copy-ready try-it-yourself prompts, and discussion questions.
+- **[Self-Hosting & AI-Tool Setup Guide (HTML)](docs/setup-guide.html)** — Printable, interactive guide with copy-paste AI preflight prompt, software checklist, local/Cloud Run setup, and how to get a Gemini API key.
+- **[Teacher Classroom Guide & Lesson Script (HTML)](docs/teacher-guide.html)** — Printable, interactive 20–30 minute non-technical lesson plan with screenshots, copy-ready try-it-yourself prompts, and discussion questions.
 - **[Get a Gemini API Key (Google AI Studio)](https://aistudio.google.com/apikey)** — Free to start; optional thanks to built-in Zero-Key Simulator Mode.
 
 ---
@@ -93,6 +93,7 @@ Browser (React 19 + Vite + 2D Canvas + Pre-warmed Web Speech)
 ```
 
 - **Zero-Key Simulator Fallback:** If no `GEMINI_API_KEY` is configured on the server or via BYOK settings (or when **Force Simulator** is toggled in Settings), every zone, spell, and Familiar works out of the box locally.
+- **Pre-Recorded Static Wizard Voice Clips:** Recurring Archmage narration & tutorial lines are pre-recorded in `public/audio/wizard/` (`manifest.json`) for instant playback with zero TTS tokens spent; live `/api/tts` calls are reserved for dynamic AI coaching tips and zone summaries.
 
 ---
 
@@ -106,7 +107,7 @@ npm run dev
 
 - **BYOK (Bring Your Own Key):** Open **Settings** (`Esc` or ⚙️) in-game to paste a personal Gemini API key without editing server files.
 - **Production build:** `npm run build && npm start` (serves on port `8080`).
-- For AI coding tool preflight prompts, prerequisites, and API key tutorials, see **[docs/SELF_HOSTING_AND_AI_SETUP.md](docs/SELF_HOSTING_AND_AI_SETUP.md)**.
+- For AI coding tool preflight prompts, prerequisites, and API key tutorials, see **[docs/setup-guide.html](docs/setup-guide.html)**.
 
 ---
 

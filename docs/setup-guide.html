@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Genie Grimoire — Self-Hosting, Prerequisites &amp; AI Tool Setup Guide</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --forest-dark: #1f3826;
+      --forest-mid: #2b4a33;
+      --meadow: #76b86f;
+      --parchment: #faf3e0;
+      --parchment-deep: #f1e6c9;
+      --ink: #2b1e16;
+      --ink-soft: #544234;
+      --gold: #c89b3c;
+      --gold-dark: #8c6a32;
+      --azure: #2e8bc0;
+      --berry: #c85a7c;
+      --emerald: #2e9e6b;
+      --radius: 14px;
+      --shadow: 0 10px 28px rgba(24, 42, 28, 0.16);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 15% 10%, rgba(130, 196, 122, 0.25), transparent 45%),
+        radial-gradient(circle at 85% 0%, rgba(217, 155, 38, 0.18), transparent 40%),
+        linear-gradient(180deg, #2d5136 0%, #233e2a 420px, #efe6cf 420px, #f6eedb 100%);
+      line-height: 1.62;
+    }
+
+    .container {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 28px 22px 64px;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #faf3e0 0%, #f3e6c6 100%);
+      border: 3px solid var(--gold);
+      box-shadow: 0 0 0 4px rgba(140, 106, 50, 0.22), var(--shadow);
+      border-radius: 18px;
+      padding: 32px 34px;
+      margin-bottom: 28px;
+    }
+
+    .hero-badge {
+      display: inline-block;
+      background: var(--forest-mid);
+      color: var(--parchment);
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--gold);
+      margin-bottom: 12px;
+    }
+
+    h1, h2, h3 {
+      font-family: 'Cinzel', Georgia, serif;
+      color: var(--ink);
+      margin-top: 0;
+    }
+
+    .hero h1 {
+      font-size: clamp(1.7rem, 3.2vw, 2.35rem);
+      line-height: 1.2;
+      margin-bottom: 10px;
+    }
+
+    .hero p.lead {
+      font-size: 1.03rem;
+      color: var(--ink-soft);
+      max-width: 800px;
+      margin: 0 0 20px;
+    }
+
+    .hero-actions, .links-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.92rem;
+      text-decoration: none;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: transform 0.12s ease;
+    }
+
+    .btn:hover { transform: translateY(-1px); }
+
+    .btn-primary {
+      background: linear-gradient(180deg, #e2b24b 0%, #c89128 100%);
+      color: #24180f;
+      border-color: #8c6116;
+      box-shadow: 0 4px 12px rgba(140, 97, 22, 0.28);
+    }
+
+    .btn-secondary {
+      background: var(--forest-mid);
+      color: var(--parchment);
+      border-color: var(--gold);
+    }
+
+    .btn-ghost {
+      background: #fffaf0;
+      color: var(--ink);
+      border-color: var(--gold-dark);
+    }
+
+    .card {
+      background: var(--parchment);
+      border: 2px solid #d2b47c;
+      border-radius: var(--radius);
+      padding: 24px 26px;
+      margin-bottom: 24px;
+      box-shadow: 0 6px 20px rgba(43, 30, 22, 0.08);
+    }
+
+    .card h2 {
+      font-size: 1.38rem;
+      border-bottom: 2px solid #e4cfa2;
+      padding-bottom: 8px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .pill {
+      margin-left: auto;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: #e8f3e6;
+      color: #225432;
+      border: 1px solid #9cc899;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+
+    /* Code / Copy Prompt Block */
+    .code-box {
+      background: #203125;
+      color: #f6eedb;
+      border: 2px solid var(--gold-dark);
+      border-radius: 12px;
+      overflow: hidden;
+      margin: 12px 0 16px;
+    }
+
+    .code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      background: #17251b;
+      border-bottom: 1px solid rgba(200, 155, 60, 0.35);
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #e4cfa2;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .copy-btn {
+      background: var(--forest-mid);
+      color: var(--parchment);
+      border: 1px solid var(--gold);
+      border-radius: 7px;
+      padding: 4px 10px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover { background: var(--forest-dark); }
+    .copy-btn.copied { background: var(--emerald); border-color: #1f744c; color: #fff; }
+
+    .code-box pre {
+      margin: 0;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      font-size: 0.86rem;
+      line-height: 1.55;
+      white-space: pre-wrap;
+    }
+
+    code {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 0.88em;
+      background: #efe3c4;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    /* Interactive Checklist */
+    .checklist {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 10px;
+    }
+
+    .checklist li label {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      background: #fffbf0;
+      border: 1px solid #e2cfa6;
+      border-radius: 10px;
+      padding: 12px 14px;
+      cursor: pointer;
+    }
+
+    .checklist li label:hover { background: #fdf5e1; }
+    .checklist input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin-top: 3px;
+      accent-color: var(--emerald);
+      flex-shrink: 0;
+    }
+
+    .checklist input[type="checkbox"]:checked + span {
+      text-decoration: line-through;
+      opacity: 0.72;
+    }
+
+    .tag-req {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #f8dfd7;
+      color: #8b2e19;
+      margin-right: 6px;
+    }
+
+    .tag-opt {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #e1f1e6;
+      color: #1f603a;
+      margin-right: 6px;
+    }
+
+    /* Split layout */
+    .split-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 820px) {
+      .split-grid { grid-template-columns: 1fr; }
+    }
+
+    .shot-figure {
+      margin: 0;
+      background: #243428;
+      padding: 8px;
+      border-radius: 12px;
+      border: 2px solid var(--gold-dark);
+      box-shadow: 0 8px 20px rgba(31, 56, 38, 0.18);
+    }
+
+    .shot-figure img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 8px;
+    }
+
+    .shot-figure figcaption {
+      color: #f3ead3;
+      font-size: 0.82rem;
+      padding: 8px 6px 2px;
+      text-align: center;
+    }
+
+    /* Models Table */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+      background: #fffdf7;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid #dec99d;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid #eadab7;
+      vertical-align: top;
+    }
+
+    th {
+      background: #efe3c4;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .callout {
+      background: #eef7ef;
+      border: 1.5px solid #96c79a;
+      border-left: 5px solid var(--emerald);
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin: 14px 0 0;
+      font-size: 0.93rem;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--ink-soft);
+      font-size: 0.88rem;
+      margin-top: 32px;
+    }
+
+    @media print {
+      body { background: #fff !important; color: #000; }
+      .container { max-width: 100%; padding: 0; }
+      .hero, .card {
+        box-shadow: none !important;
+        break-inside: avoid;
+        border: 1.5px solid #999;
+        background: #fff !important;
+      }
+      .copy-btn, .no-print { display: none !important; }
+      .code-box { background: #f7f7f7; color: #111; border-color: #bbb; }
+      .code-header { background: #eee; color: #222; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Hero -->
+    <header class="hero">
+      <div class="hero-badge">Self-Hosting &bull; AI Coding Tools &bull; Cloud Run</div>
+      <h1>Genie Grimoire &mdash; Setup &amp; Self-Hosting Guide</h1>
+      <p class="lead">
+        Copied or forked this repository and opened it in <strong>Antigravity, Cursor, Claude Code, Gemini CLI</strong>, or another AI coding tool?
+        Use this 60-second preflight guide to verify your environment, get a free-to-start Gemini API key, and run locally or on Google Cloud Run.
+      </p>
+      <div class="hero-actions no-print">
+        <a class="btn btn-primary" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">
+          Get Gemini API Key (AI Studio)
+        </a>
+        <a class="btn btn-secondary" href="teacher-guide.html">
+          Open Teacher Classroom Guide
+        </a>
+        <button class="btn btn-ghost" type="button" onclick="window.print()">
+          Print / Save as PDF
+        </button>
+      </div>
+    </header>
+
+    <!-- 1. Copy-Paste AI Preflight Prompt -->
+    <section class="card">
+      <h2>1. Copy-Paste AI Preflight Prompt <span class="pill">60-Second Check</span></h2>
+      <p>Paste this single prompt into your AI coding assistant inside the workspace to check every prerequisite automatically:</p>
+      <div class="code-box">
+        <div class="code-header">
+          <span>AI Coding Tool Preflight Prompt</span>
+          <button class="copy-btn" type="button" data-copy-target="preflight-prompt">Copy Prompt</button>
+        </div>
+        <pre id="preflight-prompt">Please run a quick preflight check for Genie Grimoire in this repository:
+1. Check `node -v` (needs Node.js &gt;= 20) and `npm -v`.
+2. Check if `node_modules/` is installed; if not, tell me to run `npm install`.
+3. Check whether `.env` exists and whether `GEMINI_API_KEY` is set (NEVER print or echo the key value — only report "configured" or "missing"). Confirm `.env` is ignored by `.gitignore`.
+4. Check if `gcloud --version` is installed and authenticated (optional — only needed for Cloud Run deployment).
+5. Remind me that Chromium-based browsers (Chrome/Edge) support Web Speech voice casting, while all browsers work in Silent Keyboard Mode.
+Summarize what is ready and any exact next command I should run.</pre>
+      </div>
+    </section>
+
+    <!-- 2. Software & Component Checklist -->
+    <section class="card">
+      <h2>2. Software &amp; Component Checklist</h2>
+      <ul class="checklist">
+        <li>
+          <label>
+            <input type="checkbox" />
+            <span><span class="tag-req">Required</span><strong>Node.js 20+ (22 recommended) &amp; npm 9+</strong> &mdash; Runs Vite frontend and Express API server. Check with <code>node -v &amp;&amp; npm -v</code>.</span>
+          </label>
+        </li>
+        <li>
+          <label>
+            <input type="checkbox" />
+            <span><span class="tag-req">Required</span><strong>Modern Web Browser</strong> &mdash; Chrome or Edge recommended for live Web Speech voice casting; Firefox/Safari work cleanly in <strong>Silent Keyboard Mode</strong>.</span>
+          </label>
+        </li>
+        <li>
+          <label>
+            <input type="checkbox" />
+            <span><span class="tag-opt">Optional</span><strong>Gemini API Key (<code>GEMINI_API_KEY</code>)</strong> &mdash; Enables Live Gemini spell evaluation, dynamic wizard tips, zone coaching, and optional avatar creation. Without a key, the app runs smoothly in <strong>Zero-Key Simulator Mode</strong>.</span>
+          </label>
+        </li>
+        <li>
+          <label>
+            <input type="checkbox" />
+            <span><span class="tag-opt">Optional</span><strong>Google Cloud CLI (<code>gcloud</code>)</strong> &mdash; Only needed if you want to deploy your own public instance to Google Cloud Run. Check with <code>gcloud --version</code>.</span>
+          </label>
+        </li>
+        <li>
+          <label>
+            <input type="checkbox" />
+            <span><span class="tag-opt">Optional</span><strong>Microphone &amp; Webcam</strong> &mdash; Mic enables Tap/Hold <code>Space</code> voice casting; Webcam enables the 100% opt-in Photo-to-Wizard Avatar Creator. Both can be skipped.</span>
+          </label>
+        </li>
+      </ul>
+    </section>
+
+    <!-- 3. How to Get a Gemini API Key -->
+    <section class="card">
+      <h2>3. How to Get a Gemini API Key (Google AI Studio) <span class="pill">&lt; 1 Minute</span></h2>
+      <ol>
+        <li>Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener"><strong>Google AI Studio API Keys</strong></a> and sign in with your Google account.</li>
+        <li>Accept the Terms of Service if prompted.</li>
+        <li>Click <strong>Create API key</strong> (in a new project or an existing Google Cloud project).</li>
+        <li>Copy your generated key (<code>AIza...</code>) and keep it private &mdash; <code>.env</code> is already excluded in <code>.gitignore</code>.</li>
+      </ol>
+      <div class="links-row">
+        <a class="btn btn-primary" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Open Google AI Studio API Keys</a>
+        <a class="btn btn-ghost" href="https://ai.google.dev/gemini-api/docs/api-key" target="_blank" rel="noopener">Official API Key Docs</a>
+        <a class="btn btn-ghost" href="https://www.youtube.com/watch?v=JdKcFCLotZY" target="_blank" rel="noopener">YouTube: Google Cloud Easy Tutorial</a>
+      </div>
+    </section>
+
+    <!-- 4. Three Ways to Run -->
+    <section class="card">
+      <h2>4. Three Ways to Run (+ Zero-Key Simulator Mode)</h2>
+
+      <div class="split-grid">
+        <div>
+          <h3>Option A &mdash; Instant Browser BYOK (Zero Setup)</h3>
+          <p>
+            Open the live hosted app at <a href="https://genie-grimoire-427879760293.asia-southeast1.run.app" target="_blank" rel="noopener">genie-grimoire-427879760293.asia-southeast1.run.app</a>,
+            press <code>Esc</code> (or click &#9881;&#65039; <strong>Settings</strong>), and paste your key into <strong>BYOK</strong>.
+            Your key stays in browser <code>localStorage</code> and is never written to disk on the server.
+          </p>
+
+          <h3>Option B &mdash; Local Development with <code>.env</code></h3>
+          <div class="code-box">
+            <div class="code-header">
+              <span>Local Dev Quickstart</span>
+              <button class="copy-btn" type="button" data-copy-target="local-cmd">Copy</button>
+            </div>
+            <pre id="local-cmd">cp .env.example .env
+# Edit .env and set GEMINI_API_KEY=your_key_here
+npm install
+npm run dev</pre>
+          </div>
+          <p style="font-size: 0.9rem; color: var(--ink-soft);">Production test on port 8080: <code>npm run build &amp;&amp; npm start</code>.</p>
+        </div>
+        <figure class="shot-figure">
+          <img src="screenshots/01-chapter1-scroll.png" alt="Chapter 1 Scroll with Element, Spirit Animal, and Voice Conduit" />
+          <figcaption>Opening Scroll: Element &amp; Spirit Animal pickers + Voice Conduit</figcaption>
+        </figure>
+      </div>
+
+      <hr style="border: 0; border-top: 1px solid #e4cfa2; margin: 20px 0;" />
+
+      <div class="split-grid">
+        <div>
+          <h3>Option C &mdash; Deploy to Your Own Google Cloud Run</h3>
+          <p>
+            Includes strict <strong>scale-to-zero</strong> cost guardrails (<code>--min-instances=0</code>, <code>--max-instances=2</code>, <code>--cpu=1</code>, <code>--memory=512Mi</code>, <code>--timeout=15s</code>, <code>--cpu-throttling</code>):
+          </p>
+          <div class="code-box">
+            <div class="code-header">
+              <span>Cloud Run Deploy</span>
+              <button class="copy-btn" type="button" data-copy-target="cloudrun-cmd">Copy</button>
+            </div>
+            <pre id="cloudrun-cmd">gcloud auth login
+PROJECT_ID=your-gcp-project-id REGION=asia-southeast1 ./infra/deploy-cloud-run.sh</pre>
+          </div>
+
+          <h3>Zero-Key Offline Simulator Mode</h3>
+          <p>
+            No API key? Just run <code>npm install &amp;&amp; npm run dev</code> without setting <code>GEMINI_API_KEY</code>.
+            Every zone, Protection Ring guardrail lesson, Familiar Dojo stage, and Hydra boss phase works out of the box locally!
+          </p>
+        </div>
+        <figure class="shot-figure">
+          <img src="screenshots/05-summoning-shrine.png" alt="Summoning Shrine Familiar Console" />
+          <figcaption>Summoning Shrine Console (works in both Live Gemini &amp; Zero-Key Simulator modes)</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- 5. Gemini Models & Opt-Out -->
+    <section class="card">
+      <h2>5. Gemini Models Used, Token Savings &amp; Opt-Out Controls</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Model ID</th>
+            <th>Endpoint</th>
+            <th>Role in Genie Grimoire</th>
+            <th>Opt-Out / Fallback</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>gemini-decision-1</code></td>
+            <td><code>/api/cast</code>, <code>/api/familiar-eval</code></td>
+            <td>Zero-output-token evaluator scoring the 4 AI Prompting Habits and Familiar Swarm rules.</td>
+            <td>Toggle <strong>Force Simulator (Opt-Out)</strong> in Settings &#9881;&#65039;.</td>
+          </tr>
+          <tr>
+            <td><code>gemini-3.5-flash-lite</code></td>
+            <td><code>/api/cast</code>, <code>/api/zone-coach</code></td>
+            <td>Warm 1&ndash;2 sentence wizard coaching tips on miscasts/solid casts, plus zone-coach fallback.</td>
+            <td>Toggle <strong>AI Coaching Tips (Gemini)</strong> off in Settings &#9881;&#65039;.</td>
+          </tr>
+          <tr>
+            <td><code>gemini-3.8-flash-lite-tts</code></td>
+            <td><code>/api/tts</code></td>
+            <td>Expressive wise-wizard Archmage narration (<code>Algenib</code>, <code>en-GB</code>) for dynamic tips &amp; summaries.</td>
+            <td>Toggle <strong>Archmage Voice Hints</strong> off in Settings &#9881;&#65039; (falls back to browser speech or silent captions).</td>
+          </tr>
+          <tr>
+            <td><code>gemini-4-neon</code></td>
+            <td><code>/api/zone-coach</code></td>
+            <td>Opt-in After-Zone Plain-English Coach reviewing your zone casts with zero AI jargon.</td>
+            <td>100% opt-in (click <strong>Skip &rarr; Next Zone</strong> anytime).</td>
+          </tr>
+          <tr>
+            <td><code>gemini-2.5-flash-image</code></td>
+            <td><code>/api/avatar</code></td>
+            <td>Opt-in Photo-to-Wizard Avatar Creator (<code>gemini-3.1-flash-image-preview</code> fallback).</td>
+            <td>100% opt-in; user photos are never logged or saved on disk.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="callout">
+        <strong>Token-Saving Static Wizard Audio:</strong> Recurring Archmage narration &amp; tutorial lines are pre-recorded and bundled in <code>public/audio/wizard/</code> (indexed by <code>manifest.json</code>) so standard story beats play instantly with <strong>zero TTS tokens spent</strong>. Live <code>/api/tts</code> calls are only used for truly dynamic, custom-generated coaching tips and zone summaries.
+      </div>
+    </section>
+
+    <footer>
+      Genie Grimoire &bull; Open-Source AI Literacy RPG &bull; Self-Hosting &amp; Setup Guide
+    </footer>
+  </div>
+
+  <script>
+    document.querySelectorAll('.copy-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const targetId = btn.getAttribute('data-copy-target');
+        const el = targetId ? document.getElementById(targetId) : null;
+        const text = el ? el.textContent : '';
+        try {
+          await navigator.clipboard.writeText(text);
+          const prev = btn.textContent;
+          btn.textContent = 'Copied!';
+          btn.classList.add('copied');
+          setTimeout(() => {
+            btn.textContent = prev;
+            btn.classList.remove('copied');
+          }, 1500);
+        } catch {
+          window.prompt('Copy text:', text);
+        }
+      });
+    });
+  </script>
+</body>
+</html>

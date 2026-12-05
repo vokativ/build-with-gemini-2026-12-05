@@ -24,15 +24,23 @@ export class SoundEffects {
   private musicFocusDuck = false;
   private musicStep = 0;
 
-  // Voice Coach state (Gemini TTS + Web Speech fallback)
+  // Voice Coach state (Pre-recorded manifest + Gemini TTS + Web Speech fallback)
   private lastSpokenAt = 0;
   private lastSpokenText = '';
   private voiceRequestSeq = 0;
   private activeTtsAudio: HTMLAudioElement | null = null;
   private activeTtsAbort: AbortController | null = null;
   private ttsAudioCache: Map<string, string> = new Map();
+  private voiceManifest: Record<string, string> | null = null;
+  private voiceManifestPromise: Promise<Record<string, string>> | null = null;
   private pendingAutoplayVoice: { objectUrl?: string; text: string; seq: number } | null = null;
   private autoplayUnlockBound: (() => void) | null = null;
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      void this.loadVoiceManifest();
+    }
+  }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
@@ -548,49 +556,38 @@ export class SoundEffects {
     }
   }
 
-  /**
-   * Speak Archmage guidance via Gemini TTS (`POST /api/tts`, cached client-side),
-   * falling back seamlessly to Web Speech synthesis if unavailable or timed out.
-   * Instantly silenced when `cancelVoiceCoach()` is called.
-   */
-  speakHint(text: string, priority = false): void {
-    if (
-      this.muted ||
-      !this.voiceCoachEnabled ||
-      this.classroomSilentMode ||
-      typeof window === 'undefined'
-    ) {
-      return;
+  private normalizeManifestKey(text: string): string {
+    return text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  private loadVoiceManifest(): Promise<Record<string, string>> {
+    if (this.voiceManifest) {
+      return Promise.resolve(this.voiceManifest);
+    }
+    if (this.voiceManifestPromise) {
+      return this.voiceManifestPromise;
+    }
+    if (typeof window === 'undefined' || typeof fetch !== 'function') {
+      this.voiceManifest = {};
+      return Promise.resolve(this.voiceManifest);
     }
 
-    const clean = text
-      .replace(/[^\w\s.,!?'"-:;()]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 420);
-    if (!clean) return;
+    this.voiceManifestPromise = fetch('/audio/wizard/manifest.json')
+      .then(async (res) => {
+        if (!res.ok) return {};
+        const data = await res.json();
+        return data && typeof data === 'object' ? (data as Record<string, string>) : {};
+      })
+      .catch(() => ({}))
+      .then((map) => {
+        this.voiceManifest = map;
+        return map;
+      });
 
-    const now = Date.now();
-    if (!priority && now - this.lastSpokenAt < 7000) return;
-    if (!priority && clean === this.lastSpokenText && now - this.lastSpokenAt < 12000) return;
+    return this.voiceManifestPromise;
+  }
 
-    this.lastSpokenAt = now;
-    this.lastSpokenText = clean;
-
-    // Immediately stop any previous line (Gemini TTS audio or Web Speech)
-    this.cancelVoiceCoach();
-    const seq = this.voiceRequestSeq;
-
-    const cacheKey = clean.toLowerCase();
-    const cachedUrl = this.ttsAudioCache.get(cacheKey);
-    if (cachedUrl) {
-      // Refresh LRU position
-      this.ttsAudioCache.delete(cacheKey);
-      this.ttsAudioCache.set(cacheKey, cachedUrl);
-      this.playCachedAudioUrl(cachedUrl, seq, clean);
-      return;
-    }
-
+  private fetchDynamicTts(clean: string, cacheKey: string, seq: number): void {
     const controller = new AbortController();
     this.activeTtsAbort = controller;
     const timeoutId = window.setTimeout(() => {
@@ -641,6 +638,75 @@ export class SoundEffects {
           this.speakWithWebSpeech(clean);
         }
       });
+  }
+
+  /**
+   * Speak Archmage guidance using pre-recorded `/audio/wizard/` clips when available (0 tokens!),
+   * otherwise via Gemini TTS (`POST /api/tts`, cached client-side), falling back seamlessly to
+   * Web Speech synthesis if unavailable or timed out.
+   * Instantly silenced when `cancelVoiceCoach()` is called.
+   */
+  speakHint(text: string, priority = false): void {
+    if (
+      this.muted ||
+      !this.voiceCoachEnabled ||
+      this.classroomSilentMode ||
+      typeof window === 'undefined'
+    ) {
+      return;
+    }
+
+    const clean = text
+      .replace(/[^\w\s.,!?'"-:;()]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 420);
+    if (!clean) return;
+
+    const now = Date.now();
+    if (!priority && now - this.lastSpokenAt < 7000) return;
+    if (!priority && clean === this.lastSpokenText && now - this.lastSpokenAt < 12000) return;
+
+    this.lastSpokenAt = now;
+    this.lastSpokenText = clean;
+
+    // Immediately stop any previous line (pre-recorded audio, Gemini TTS, or Web Speech)
+    this.cancelVoiceCoach();
+    const seq = this.voiceRequestSeq;
+
+    const manifestKey = this.normalizeManifestKey(clean);
+    if (this.voiceManifest) {
+      const staticUrl = this.voiceManifest[manifestKey];
+      if (staticUrl) {
+        this.playCachedAudioUrl(staticUrl, seq, clean);
+        return;
+      }
+    }
+
+    const cacheKey = clean.toLowerCase();
+    const cachedUrl = this.ttsAudioCache.get(cacheKey);
+    if (cachedUrl) {
+      // Refresh LRU position
+      this.ttsAudioCache.delete(cacheKey);
+      this.ttsAudioCache.set(cacheKey, cachedUrl);
+      this.playCachedAudioUrl(cachedUrl, seq, clean);
+      return;
+    }
+
+    if (!this.voiceManifest) {
+      void this.loadVoiceManifest().then((manifest) => {
+        if (seq !== this.voiceRequestSeq) return;
+        const staticUrl = manifest[manifestKey];
+        if (staticUrl) {
+          this.playCachedAudioUrl(staticUrl, seq, clean);
+          return;
+        }
+        this.fetchDynamicTts(clean, cacheKey, seq);
+      });
+      return;
+    }
+
+    this.fetchDynamicTts(clean, cacheKey, seq);
   }
 
   cancelVoiceCoach(): void {
