@@ -4,7 +4,9 @@
 
 > **Live Demo:** [https://genie-grimoire-427879760293.asia-southeast1.run.app](https://genie-grimoire-427879760293.asia-southeast1.run.app)
 
-![Genie Grimoire — Sunlit Zelda-Style Observatory Meadow](docs/screenshots/02-zone1-meadow.png)
+![Compact HUD -> Expand to Cast -> Collapse Loop](docs/screenshots/hud-cast-to-compact.gif)
+
+*Live gameplay loop: Compact ~50px default HUD (~86% open playfield) → Expand to cast with real-time 4-Rune highlights → Elemental spell impact & gilded parchment banner → Instant collapse back to compact HUD.*
 
 ### Guides & Quick Links
 - **[Self-Hosting & AI-Tool Setup Guide (HTML)](docs/setup-guide.html)** — Printable, interactive guide with copy-paste AI preflight prompt, software checklist, local/Cloud Run setup, and how to get a Gemini API key.
