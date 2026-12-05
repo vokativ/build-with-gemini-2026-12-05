@@ -238,7 +238,7 @@ export function SettingsModal({
                 Adaptive Background Music
               </span>
               <span className="gg-toggle-desc">
-                Dynamic twilight soundtrack that ducks gently during Bullet Time.
+                Dynamic medieval woodland soundtrack that ducks gently during Bullet Time.
               </span>
             </div>
             <button
@@ -257,7 +257,7 @@ export function SettingsModal({
                 Archmage Voice Hints
               </span>
               <span className="gg-toggle-desc">
-                Spoken mentor reminders in tutorials &amp; boss fights (auto-pauses when mic opens).
+                Spoken Archmage wizard narration &amp; coaching tips (turn off to opt out of Gemini TTS voice; auto-pauses when mic opens).
               </span>
             </div>
             <button
@@ -276,7 +276,7 @@ export function SettingsModal({
                 Captions Always On
               </span>
               <span className="gg-toggle-desc">
-                Shows the 1-line Archmage &amp; Familiar coaching strip above the spell bar at all times.
+                Shows the multi-line Archmage &amp; Familiar coaching strip above the spell bar at all times.
               </span>
             </div>
             <button
@@ -378,8 +378,8 @@ export function SettingsModal({
               <div className="gg-segmented" role="radiogroup" aria-label="Spell evaluation mode">
                 {(
                   [
-                    { id: "auto", label: "Auto" },
-                    { id: "simulator", label: "Force Simulator" },
+                    { id: "auto", label: "Auto (Live Gemini)" },
+                    { id: "simulator", label: "Force Simulator (Opt-Out)" },
                     { id: "live", label: "Live Gemini Only" },
                   ] as const
                 ).map((opt) => (
@@ -450,11 +450,10 @@ export function SettingsModal({
             <div className="gg-toggle-info">
               <span className="gg-toggle-label">
                 <Sparkles size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-                AI Miscast Tips (Optional)
+                AI Coaching Tips (Gemini)
               </span>
               <span className="gg-toggle-desc">
-                When a spell miscasts in Live mode, ask <code>gemini-3.5-flash-lite</code> for a
-                custom 1-line rewrite hint (700ms timeout, instant template fallback).
+                Generates warm 1–2 sentence wizard coaching tips on miscast &amp; solid spells (turn off to opt out and use instant built-in templates).
               </span>
             </div>
             <button

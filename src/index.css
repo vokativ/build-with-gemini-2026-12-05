@@ -1,53 +1,53 @@
 /* ============================================================================
-   Genie Grimoire — Cozy Twilight Storybook Observatory Stylesheet
+   Genie Grimoire — Sunlit Woodland & Gilded Wizardry Stylesheet
    WCAG AA compliant, projector-safe desktop-first HUD, Reduced Motion aware
    ============================================================================ */
 
 :root {
-  /* === Environment / Canvas Grounds === */
-  --bg-void:              #13172E;
-  --bg-zone1-floor:       #273054;
-  --bg-zone1-tile:        #2E3861;
-  --bg-zone2-floor:       #23344D;
-  --bg-zone2-tile:        #2B3F5C;
-  --bg-zone3-floor:       #2B254D;
-  --bg-zone3-ring:        #3B336B;
+  /* === Environment / Canvas Grounds (Sunlit Zelda Meadow) === */
+  --bg-void:              #1F3826;
+  --bg-zone1-floor:       #76B86F;
+  --bg-zone1-tile:        #DFD5BC;
+  --bg-zone2-floor:       #6CAF76;
+  --bg-zone2-tile:        #D9CCA8;
+  --bg-zone3-floor:       #6AA865;
+  --bg-zone3-ring:        #D6C8A9;
   --env-lantern-glow:     #FDE68A;
-  --env-hedge-leaf:       #2D6A62;
-  --env-stone-wall:       #46517A;
+  --env-hedge-leaf:       #3B6E4A;
+  --env-stone-wall:       #A6997E;
 
-  /* === HUD Surfaces & Accessible Foregrounds === */
-  --hud-surface:          rgba(20, 24, 48, 0.88);
-  --hud-surface-solid:    #181D38;
-  --hud-surface-elevated: #232A4F;
-  --hud-surface-hover:    #2C3563;
-  --hud-border:           #4B568A;
-  --hud-border-bright:    #6E7BB8;
-  --text-primary:         #F8FAFC;
-  --text-secondary:       #CBD5E1;
-  --text-muted:           #94A3B8;
+  /* === HUD Surfaces & Accessible Foregrounds (Woodland Oak & Antique Gold) === */
+  --hud-surface:          rgba(33, 47, 36, 0.90);
+  --hud-surface-solid:    #243428;
+  --hud-surface-elevated: #2F4535;
+  --hud-surface-hover:    #3B5542;
+  --hud-border:           #9E7F3E;
+  --hud-border-bright:    #C8A252;
+  --text-primary:         #FAF4E6;
+  --text-secondary:       #E0D7C2;
+  --text-muted:           #B7B09C;
 
-  /* === 4 Colorblind-Friendly AI Habit Runes === */
-  --rune-goal:            #FBBF24;
-  --rune-goal-glow:       #FEF08A;
-  --rune-goal-bg:         rgba(251, 191, 36, 0.16);
-  --rune-context:         #38BDF8;
-  --rune-context-glow:    #BAE6FD;
-  --rune-context-bg:      rgba(56, 189, 248, 0.16);
-  --rune-constraints:     #F472B6;
-  --rune-constraints-glow:#FBCFE8;
-  --rune-constraints-bg:  rgba(244, 114, 182, 0.16);
-  --rune-verification:    #34D399;
-  --rune-verification-glow:#A7F3D0;
-  --rune-verification-bg: rgba(52, 211, 153, 0.16);
+  /* === 4 Colorblind-Friendly Storybook AI Habit Runes === */
+  --rune-goal:            #E5A935;
+  --rune-goal-glow:       #FBE6A2;
+  --rune-goal-bg:         rgba(229, 169, 53, 0.20);
+  --rune-context:         #4BA3D9;
+  --rune-context-glow:    #CBE8FA;
+  --rune-context-bg:      rgba(75, 163, 217, 0.20);
+  --rune-constraints:     #D96B8A;
+  --rune-constraints-glow:#FAD0DC;
+  --rune-constraints-bg:  rgba(217, 107, 138, 0.20);
+  --rune-verification:    #3BB27A;
+  --rune-verification-glow:#B9F0D3;
+  --rune-verification-bg: rgba(59, 178, 122, 0.20);
 
   /* === RPG Meters & Feedback === */
-  --meter-resolve:        #FB7185;
-  --meter-mana:           #60A5FA;
-  --meter-xp:             #C084FC;
-  --feedback-crit:        #FDE047;
-  --feedback-solid:       #38BDF8;
-  --feedback-miscast:     #E879F9;
+  --meter-resolve:        #E66A78;
+  --meter-mana:           #5CA8DC;
+  --meter-xp:             #D4A23E;
+  --feedback-crit:        #F5C542;
+  --feedback-solid:       #4BA3D9;
+  --feedback-miscast:     #D96B8A;
 
   /* === Typography === */
   --font-display:         'Cinzel', Georgia, serif;
@@ -59,8 +59,8 @@
   --radius-md:            12px;
   --radius-lg:            18px;
   --radius-pill:          9999px;
-  --shadow-hud:           0 8px 28px rgba(7, 10, 24, 0.45);
-  --shadow-modal:         0 20px 60px rgba(7, 10, 24, 0.72);
+  --shadow-hud:           0 8px 24px rgba(18, 24, 16, 0.42);
+  --shadow-modal:         0 20px 54px rgba(14, 20, 13, 0.68);
 }
 
 *,
@@ -113,7 +113,7 @@ select:focus-visible,
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 45%, #1d2447 0%, var(--bg-void) 100%);
+  background: radial-gradient(circle at 50% 45%, #2F5238 0%, #1F3826 100%);
 }
 
 .gg-canvas {
@@ -133,10 +133,10 @@ select:focus-visible,
   transition: opacity 140ms ease;
   background: radial-gradient(
     ellipse at center,
-    rgba(19, 23, 46, 0) 56%,
-    rgba(19, 23, 46, 0.42) 100%
+    rgba(31, 56, 38, 0) 58%,
+    rgba(24, 38, 27, 0.34) 100%
   );
-  box-shadow: inset 0 0 60px rgba(56, 189, 248, 0.16);
+  box-shadow: inset 0 0 48px rgba(200, 162, 82, 0.18);
 }
 
 .gg-focus-vignette.is-active {
@@ -225,7 +225,7 @@ select:focus-visible,
 }
 
 .gg-cap-lv {
-  color: #E9D5FF;
+  color: var(--rune-goal-glow);
   font-family: var(--font-mono);
 }
 
@@ -249,8 +249,8 @@ select:focus-visible,
   width: 52px;
   height: 7px;
   border-radius: var(--radius-pill);
-  background: rgba(15, 20, 41, 0.88);
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(20, 30, 22, 0.88);
+  border: 1px solid rgba(200, 162, 82, 0.35);
   overflow: hidden;
 }
 
@@ -273,11 +273,11 @@ select:focus-visible,
 }
 
 .gg-meter-fill.is-mana {
-  background: linear-gradient(90deg, #3b82f6, var(--meter-mana));
+  background: linear-gradient(90deg, #2E8BC0, var(--meter-mana));
 }
 
 .gg-meter-fill.is-xp {
-  background: linear-gradient(90deg, #a855f7, var(--meter-xp));
+  background: linear-gradient(90deg, #B8862B, var(--meter-xp));
 }
 
 /* 4-Zone Compact Switcher */
@@ -379,14 +379,14 @@ select:focus-visible,
   width: 100%;
   height: 10px;
   border-radius: var(--radius-pill);
-  background: rgba(15, 20, 41, 0.9);
+  background: rgba(20, 30, 22, 0.9);
   border: 1px solid var(--hud-border);
   overflow: hidden;
 }
 
 .gg-boss-fill {
   height: 100%;
-  background: linear-gradient(90deg, #a855f7, var(--rune-constraints), var(--rune-goal));
+  background: linear-gradient(90deg, #B84A69, var(--rune-constraints), var(--rune-goal));
   transition: width 220ms ease-out;
 }
 
@@ -423,12 +423,12 @@ select:focus-visible,
 
 .gg-mode-dot.is-live {
   background: var(--rune-verification);
-  box-shadow: 0 0 8px var(--rune-verification);
+  box-shadow: 0 0 5px rgba(59, 178, 122, 0.55);
 }
 
 .gg-mode-dot.is-sim {
   background: var(--rune-context);
-  box-shadow: 0 0 8px var(--rune-context);
+  box-shadow: 0 0 5px rgba(75, 163, 217, 0.55);
 }
 
 .gg-icon-btn {
@@ -536,7 +536,7 @@ select:focus-visible,
   gap: 4px;
   padding: 3px 8px;
   border-radius: var(--radius-pill);
-  background: rgba(15, 20, 41, 0.72);
+  background: rgba(20, 30, 22, 0.72);
   border: 1px solid var(--hud-border);
   font-size: 12px;
   font-weight: 700;
@@ -605,7 +605,7 @@ select:focus-visible,
 
 .gg-familiar-chip.is-misbehaving {
   border-color: var(--feedback-miscast);
-  box-shadow: 0 0 12px rgba(232, 121, 249, 0.35);
+  box-shadow: 0 0 8px rgba(217, 107, 138, 0.32);
 }
 
 .gg-familiar-state {
@@ -726,7 +726,7 @@ select:focus-visible,
   height: 50px;
   padding: 0 10px;
   border-radius: var(--radius-pill);
-  background: rgba(20, 24, 48, 0.9);
+  background: var(--hud-surface);
   border: 1.5px solid var(--hud-border-bright);
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-hud);
@@ -776,7 +776,7 @@ select:focus-visible,
   height: 26px;
   border-radius: 50%;
   border: 1px dashed var(--hud-border);
-  background: rgba(15, 20, 41, 0.65);
+  background: rgba(20, 30, 22, 0.65);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -819,7 +819,7 @@ select:focus-visible,
   padding: 0 8px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--hud-border);
-  background: rgba(15, 20, 41, 0.72);
+  background: rgba(20, 30, 22, 0.72);
   color: var(--text-primary);
   font-size: 11.5px;
   font-weight: 700;
@@ -837,7 +837,7 @@ select:focus-visible,
 }
 
 .gg-mini-fam-btn.is-misbehaving {
-  box-shadow: 0 0 8px rgba(232, 121, 249, 0.45);
+  box-shadow: 0 0 6px rgba(217, 107, 138, 0.35);
 }
 
 .gg-sr-input {
@@ -855,8 +855,8 @@ select:focus-visible,
   width: 100%;
   padding: 10px 14px 8px;
   border-radius: var(--radius-lg);
-  background: rgba(20, 24, 48, 0.93);
-  border: 1.5px solid var(--hud-border);
+  background: rgba(33, 47, 36, 0.94);
+  border: 1.5px solid var(--hud-border-bright);
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-hud);
   display: flex;
@@ -871,7 +871,7 @@ select:focus-visible,
   left: 0;
   right: 0;
   height: 3px;
-  background: rgba(15, 20, 41, 0.8);
+  background: rgba(20, 30, 22, 0.85);
 }
 
 .gg-focus-budget-fill {
@@ -945,12 +945,12 @@ select:focus-visible,
 
 .gg-cast-bar.is-listening {
   border-color: var(--rune-context);
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22), var(--shadow-hud);
+  box-shadow: 0 0 0 2px rgba(75, 163, 217, 0.25), var(--shadow-hud);
 }
 
 .gg-cast-bar.is-typing {
   border-color: var(--rune-goal);
-  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.18), var(--shadow-hud);
+  box-shadow: 0 0 0 2px rgba(229, 169, 53, 0.22), var(--shadow-hud);
 }
 
 /* 4-Rune Pills Row */
@@ -977,7 +977,7 @@ select:focus-visible,
   padding: 3px 10px;
   border-radius: var(--radius-pill);
   border: 1.5px dashed var(--hud-border);
-  background: rgba(15, 20, 41, 0.55);
+  background: rgba(20, 30, 22, 0.55);
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 700;
@@ -1117,7 +1117,7 @@ select:focus-visible,
   padding: 8px 12px;
   border-radius: var(--radius-md);
   border: 1.5px solid var(--hud-border);
-  background: rgba(15, 20, 41, 0.85);
+  background: rgba(20, 30, 22, 0.85);
   color: var(--text-primary);
   font-size: 16px;
   font-weight: 600;
@@ -1183,7 +1183,7 @@ select:focus-visible,
   border-radius: var(--radius-md);
   border: 1.5px solid var(--rune-goal);
   background: linear-gradient(135deg, #f59e0b, var(--rune-goal));
-  color: #13172e;
+  color: #1F2B1D;
   font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.02em;
@@ -1274,7 +1274,7 @@ select:focus-visible,
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(11, 14, 30, 0.72);
+  background: rgba(16, 26, 18, 0.72);
   backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
@@ -1323,7 +1323,7 @@ select:focus-visible,
 }
 
 .gg-section-card {
-  background: rgba(35, 42, 79, 0.55);
+  background: rgba(47, 69, 53, 0.52);
   border: 1.5px solid var(--hud-border);
   border-radius: var(--radius-md);
   padding: 16px;
@@ -1377,7 +1377,7 @@ select:focus-visible,
   height: 30px;
   border-radius: var(--radius-pill);
   border: 1.5px solid var(--hud-border-bright);
-  background: #13172e;
+  background: #1C2A20;
   cursor: pointer;
   transition: background 160ms ease, border-color 160ms ease;
   padding: 0;
@@ -1421,7 +1421,7 @@ select:focus-visible,
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   border: 1.5px solid var(--hud-border);
-  background: #12162c;
+  background: #1C2A20;
   color: var(--text-primary);
   font-size: 14px;
 }
@@ -1461,7 +1461,7 @@ select:focus-visible,
 .gg-btn-primary {
   background: linear-gradient(135deg, #f59e0b, var(--rune-goal));
   border-color: var(--rune-goal-glow);
-  color: #13172e;
+  color: #1F2B1D;
 }
 
 .gg-btn-primary:hover:not(:disabled) {
@@ -1483,7 +1483,7 @@ select:focus-visible,
   gap: 4px;
   padding: 4px;
   border-radius: var(--radius-md);
-  background: #12162c;
+  background: #1C2A20;
   border: 1.5px solid var(--hud-border);
 }
 
@@ -1518,7 +1518,7 @@ select:focus-visible,
   padding: 12px 14px;
   border-radius: var(--radius-md);
   border: 1.5px solid var(--hud-border);
-  background: rgba(18, 22, 44, 0.78);
+  background: rgba(28, 42, 32, 0.80);
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -1538,7 +1538,7 @@ select:focus-visible,
 
 .gg-preset-card.is-chaos.is-selected {
   border-color: var(--feedback-miscast);
-  background: rgba(232, 121, 249, 0.14);
+  background: rgba(217, 107, 138, 0.16);
 }
 
 .gg-preset-name {
@@ -1561,7 +1561,7 @@ select:focus-visible,
 }
 
 .gg-familiar-card {
-  background: rgba(18, 22, 44, 0.85);
+  background: rgba(28, 42, 32, 0.88);
   border: 1.5px solid var(--hud-border);
   border-radius: var(--radius-md);
   padding: 14px;
@@ -2200,7 +2200,7 @@ select:focus-visible,
   padding: 0 10px;
   border-radius: var(--radius-pill);
   border: 1.5px solid var(--hud-border);
-  background: rgba(18, 22, 44, 0.85);
+  background: rgba(28, 42, 32, 0.88);
   color: var(--text-primary);
   font-size: 13px;
   font-weight: 700;
@@ -2221,12 +2221,12 @@ select:focus-visible,
 }
 
 .gg-preset-pill.is-chaos {
-  border-color: rgba(232, 121, 249, 0.45);
+  border-color: rgba(217, 107, 138, 0.50);
 }
 
 .gg-preset-pill.is-chaos.is-selected {
   border-color: var(--feedback-miscast);
-  background: rgba(232, 121, 249, 0.18);
+  background: rgba(217, 107, 138, 0.20);
   color: #f5d0fe;
 }
 
@@ -2240,7 +2240,7 @@ select:focus-visible,
 }
 
 .gg-shrine-card {
-  background: rgba(18, 22, 44, 0.88);
+  background: rgba(28, 42, 32, 0.90);
   border: 1.5px solid var(--hud-border);
   border-radius: var(--radius-md);
   padding: 11px 12px;
@@ -2293,8 +2293,8 @@ select:focus-visible,
 }
 
 .gg-behavior-badge.is-bad {
-  background: rgba(232, 121, 249, 0.16);
-  border: 1px solid rgba(232, 121, 249, 0.65);
+  background: rgba(217, 107, 138, 0.18);
+  border: 1px solid rgba(217, 107, 138, 0.60);
   color: #f5d0fe;
 }
 
@@ -2324,7 +2324,7 @@ select:focus-visible,
   padding: 4px 9px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--hud-border);
-  background: #12162c;
+  background: #1C2A20;
   color: var(--text-primary);
   font-size: 12.5px;
 }
@@ -2336,7 +2336,7 @@ select:focus-visible,
   padding: 7px 9px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--hud-border);
-  background: #12162c;
+  background: #1C2A20;
   color: var(--text-primary);
   font-size: 12.5px;
   line-height: 1.4;
@@ -2397,7 +2397,7 @@ select:focus-visible,
 }
 
 .gg-shrine-tip.is-bad {
-  background: rgba(232, 121, 249, 0.14);
+  background: rgba(217, 107, 138, 0.16);
   color: #f5d0fe;
 }
 
@@ -2474,7 +2474,7 @@ select:focus-visible,
   width: 100%;
   height: 12px;
   border-radius: var(--radius-pill);
-  background: #12162c;
+  background: #1C2A20;
   border: 1px solid var(--hud-border);
   overflow: hidden;
 }
@@ -2571,10 +2571,10 @@ select:focus-visible,
   width: min(720px, calc(100vw - 28px));
   padding: 10px 14px;
   border-radius: var(--radius-md);
-  background: rgba(22, 26, 54, 0.95);
-  border: 1.5px solid var(--rune-goal);
+  background: rgba(33, 47, 36, 0.95);
+  border: 1.5px solid var(--hud-border-bright);
   backdrop-filter: blur(12px);
-  box-shadow: 0 14px 36px rgba(6, 9, 24, 0.65);
+  box-shadow: var(--shadow-hud);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2703,7 +2703,7 @@ select:focus-visible,
   gap: 10px;
   padding: 12px;
   border-radius: var(--radius-md);
-  background: rgba(15, 20, 41, 0.8);
+  background: rgba(20, 30, 22, 0.82);
   border: 1.5px solid var(--hud-border);
 }
 
@@ -2731,7 +2731,7 @@ select:focus-visible,
 .gg-avatar-slot-card {
   padding: 14px;
   border-radius: var(--radius-md);
-  background: rgba(18, 22, 44, 0.78);
+  background: rgba(28, 42, 32, 0.85);
   border: 1.5px solid var(--hud-border);
   display: flex;
   flex-direction: column;
@@ -2752,7 +2752,7 @@ select:focus-visible,
   height: 156px;
   border-radius: 50%;
   border: 2px dashed var(--hud-border-bright);
-  background: rgba(15, 20, 41, 0.88);
+  background: rgba(20, 30, 22, 0.88);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2813,9 +2813,9 @@ select:focus-visible,
   gap: 14px;
   padding: 12px 16px;
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, rgba(29, 25, 66, 0.92), rgba(18, 22, 51, 0.95));
-  border: 1.5px solid #d4a23e;
-  box-shadow: inset 0 0 0 1px rgba(254, 240, 138, 0.22);
+  background: linear-gradient(135deg, rgba(38, 54, 41, 0.94), rgba(28, 42, 32, 0.96));
+  border: 1.5px solid #C8A252;
+  box-shadow: inset 0 0 0 1px rgba(251, 230, 162, 0.22);
 }
 
 .gg-badge-preview-crest {
@@ -2823,7 +2823,7 @@ select:focus-visible,
   height: 68px;
   border-radius: 50%;
   border: 2.5px solid var(--rune-goal);
-  background: #232a4f;
+  background: #2F4535;
   display: flex;
   align-items: center;
   justify-content: center;

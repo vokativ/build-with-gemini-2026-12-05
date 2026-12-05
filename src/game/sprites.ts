@@ -133,33 +133,42 @@ function drawMicroCallout(
   x: number,
   y: number,
   text: string,
-  color: string = PALETTE.textPrimary
+  color: string = PALETTE.parchmentBorder
 ): void {
   ctx.save();
-  ctx.font = '800 12px Inter, system-ui, sans-serif';
+  ctx.font = '700 12px Georgia, Inter, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
   const lines = wrapCalloutLines(text, 28);
   const lineHeight = 15;
-  const padX = 10;
-  const padY = 5;
+  const padX = 11;
+  const padY = 6;
   const maxLineWidth = Math.max(...lines.map((l) => ctx.measureText(l).width), 24);
   const w = maxLineWidth + padX * 2;
   const h = lines.length * lineHeight + padY * 2;
   // Grow upward for multi-line bubbles so they never overlap the sprite below
   const centerY = y - ((lines.length - 1) * lineHeight) / 2;
 
-  ctx.fillStyle = 'rgba(13, 17, 36, 0.94)';
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.6;
+  // Warm illuminated parchment scroll pill
+  ctx.fillStyle = 'rgba(250, 243, 224, 0.96)';
+  ctx.strokeStyle = '#8C6A32';
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(x - w / 2, centerY - h / 2, w, h, 7);
+  ctx.roundRect(x - w / 2, centerY - h / 2, w, h, 8);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = color;
-  const firstLineY = centerY - ((lines.length - 1) * lineHeight) / 2 + 0.5;
+  // Subtle colored accent bar on top rim so speaker/role color still reads cleanly
+  if (color && color !== PALETTE.parchmentBorder) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2 + 6, centerY - h / 2 + 1.5, w - 12, 2.5, 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#2B1E16';
+  const firstLineY = centerY - ((lines.length - 1) * lineHeight) / 2 + 1;
   for (let i = 0; i < lines.length; i++) {
     ctx.fillText(lines[i], x, firstLineY + i * lineHeight);
   }
@@ -1753,10 +1762,10 @@ export function drawProtectionRing(
 ): void {
   const fade = ring.life < 0.8 ? Math.max(0.15, ring.life / 0.8) : 1;
   const paletteMap = {
-    fire: { primary: '#F97316', glow: '#FDE047', fill: 'rgba(249, 115, 22, 0.13)' },
-    thunder: { primary: '#38BDF8', glow: '#FDE047', fill: 'rgba(56, 189, 248, 0.13)' },
-    water: { primary: '#0EA5E9', glow: '#BAE6FD', fill: 'rgba(14, 165, 233, 0.14)' },
-    rock: { primary: '#D97706', glow: '#D6D3D1', fill: 'rgba(217, 119, 6, 0.13)' },
+    fire: { primary: '#DC6B24', glow: '#F8DF9B', fill: 'rgba(220, 107, 36, 0.14)' },
+    thunder: { primary: '#2E8BC0', glow: '#F6D365', fill: 'rgba(46, 139, 192, 0.14)' },
+    water: { primary: '#2B8CC4', glow: '#D6EEFA', fill: 'rgba(43, 140, 196, 0.15)' },
+    rock: { primary: '#A86E34', glow: '#E2D7BE', fill: 'rgba(168, 110, 52, 0.14)' },
   } as const;
   const colors = paletteMap[ring.element];
   const r = ring.radius;

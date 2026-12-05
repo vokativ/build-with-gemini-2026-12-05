@@ -299,18 +299,18 @@ export class EffectsManager {
         originY,
         targetX,
         targetY,
-        '#F97316',
+        '#DC6B24',
         'flame',
         isCrit ? 0.38 : 0.28,
         isCrit ? 11 : 7,
-        '#FDE047'
+        '#F6D365'
       );
-      this.spawnRipple(targetX, targetY, isCrit ? 94 : 64, '#F97316', 0.48, isCrit ? 4.5 : 3.2);
-      this.spawnRipple(targetX, targetY, isCrit ? 64 : 44, '#FACC15', 0.36, 2.5);
-      this.spawnRipple(originX, originY, 34, '#FB923C', 0.24, 2);
+      this.spawnRipple(targetX, targetY, isCrit ? 94 : 64, '#DC6B24', 0.48, isCrit ? 4.5 : 3.2);
+      this.spawnRipple(targetX, targetY, isCrit ? 64 : 44, '#E6A82E', 0.36, 2.5);
+      this.spawnRipple(originX, originY, 34, '#E58A3C', 0.24, 2);
 
       const emberCount = this.reducedMotion ? 6 : isCrit ? 22 : 14;
-      const fireColors = ['#F97316', '#EF4444', '#FACC15', '#FDE047'];
+      const fireColors = ['#DC6B24', '#C84B31', '#E6A82E', '#F8DF9B'];
       for (let i = 0; i < emberCount; i++) {
         const alongBeam = i < Math.floor(emberCount * 0.35);
         const t = alongBeam ? Math.random() : 1;
@@ -344,11 +344,11 @@ export class EffectsManager {
         originY,
         targetX,
         targetY,
-        '#38BDF8',
+        '#2E8BC0',
         'lightning',
         isCrit ? 0.38 : 0.28,
         isCrit ? 8.5 : 6,
-        '#FDE047'
+        '#F6D365'
       );
       if (isCrit && !this.reducedMotion) {
         // Secondary forked lightning arc on Critical
@@ -357,18 +357,18 @@ export class EffectsManager {
           originY,
           targetX + (Math.random() - 0.5) * 28,
           targetY + (Math.random() - 0.5) * 28,
-          '#FDE047',
+          '#E6A82E',
           'lightning',
           0.3,
           4.5,
-          '#FFFFFF'
+          '#FAF3E0'
         );
       }
-      this.spawnRipple(targetX, targetY, isCrit ? 90 : 62, '#38BDF8', 0.42, isCrit ? 4 : 3);
-      this.spawnRipple(targetX, targetY, isCrit ? 58 : 38, '#FDE047', 0.3, 2.2);
+      this.spawnRipple(targetX, targetY, isCrit ? 90 : 62, '#2E8BC0', 0.42, isCrit ? 4 : 3);
+      this.spawnRipple(targetX, targetY, isCrit ? 58 : 38, '#E6A82E', 0.3, 2.2);
 
       const sparkCount = this.reducedMotion ? 5 : isCrit ? 20 : 12;
-      const thunderColors = ['#FDE047', '#38BDF8', '#FFFFFF', '#7DD3FC'];
+      const thunderColors = ['#F6D365', '#2E8BC0', '#FAF3E0', '#A5D8F3'];
       for (let i = 0; i < sparkCount; i++) {
         const angle = (Math.PI * 2 * i) / sparkCount + (Math.random() - 0.5) * 0.35;
         const speed = 80 + Math.random() * 115;
@@ -397,14 +397,14 @@ export class EffectsManager {
         originY,
         targetX,
         targetY,
-        '#0EA5E9',
+        '#2B8CC4',
         'water_jet',
         isCrit ? 0.34 : 0.26,
         isCrit ? 9 : 6,
-        '#BAE6FD'
+        '#D6EEFA'
       );
-      this.spawnRipple(targetX, targetY, isCrit ? 88 : 60, '#38BDF8', 0.48, 3.2);
-      this.spawnRipple(targetX, targetY, isCrit ? 56 : 38, '#BAE6FD', 0.36, 2.2);
+      this.spawnRipple(targetX, targetY, isCrit ? 88 : 60, '#2E8BC0', 0.48, 3.2);
+      this.spawnRipple(targetX, targetY, isCrit ? 56 : 38, '#D6EEFA', 0.36, 2.2);
 
       // Arcing splash droplets
       const splashCount = this.reducedMotion ? 5 : isCrit ? 16 : 10;
@@ -451,11 +451,11 @@ export class EffectsManager {
     }
 
     // element === 'rock': Faceted tumbling boulders thrown from wizard to target + earthen rock ring shockwave
-    this.spawnRipple(targetX, targetY, isCrit ? 96 : 68, '#D97706', 0.52, isCrit ? 5 : 3.5);
-    this.spawnRipple(targetX, targetY, isCrit ? 62 : 42, '#A8A29E', 0.38, 2.5);
+    this.spawnRipple(targetX, targetY, isCrit ? 96 : 68, '#A86E34', 0.52, isCrit ? 5 : 3.5);
+    this.spawnRipple(targetX, targetY, isCrit ? 62 : 42, '#C7B899', 0.38, 2.5);
 
     const boulderCount = this.reducedMotion ? 3 : isCrit ? 7 : 5;
-    const rockColors = ['#78716C', '#A8A29E', '#B45309', '#57534E'];
+    const rockColors = ['#8A7B61', '#A89A80', '#A86E34', '#6E5D46'];
     for (let i = 0; i < boulderCount; i++) {
       const flightTime = 0.24 + i * 0.035;
       const spreadX = (Math.random() - 0.5) * 26;
@@ -530,10 +530,10 @@ export class EffectsManager {
   /** Comic harmless singe-hop spark puff when walking onto an unguarded stationary Protection Ring */
   spawnRingSingeBounce(x: number, y: number, element: PlayerElement): void {
     const colorMap: Record<PlayerElement, string> = {
-      fire: '#F97316',
-      thunder: '#FDE047',
-      water: '#38BDF8',
-      rock: '#D97706',
+      fire: '#DC6B24',
+      thunder: '#E6A82E',
+      water: '#2E8BC0',
+      rock: '#A86E34',
     };
     const accent = colorMap[element];
     this.spawnRipple(x, y, 48, accent, 0.36, 3);
@@ -924,143 +924,125 @@ export class EffectsManager {
     this.renderArcadeSplashes(ctx);
   }
 
+  /**
+   * Classic illustrated Wizardry / Zelda gilded parchment scroll ribbon.
+   * Replaces cyberpunk neon skewed banners with warm parchment, antique-gold filigree,
+   * Cinzel/Georgia serif typography, gentle unfurl scale, and floating golden star-motes.
+   */
   private renderArcadeSplashes(ctx: CanvasRenderingContext2D): void {
     if (this.splashes.length === 0) return;
 
     const canvasW = 1280;
-    const canvasH = 720;
 
     for (const s of this.splashes) {
-      const slamDuration = 0.09; // 90ms slam-in
-      const slamT = Math.min(1, s.elapsed / slamDuration);
-      const easeOut = 1 - Math.pow(1 - slamT, 3);
-      const scale = this.reducedMotion ? 1 : 1.7 - 0.7 * easeOut;
+      const unfurlDuration = 0.16;
+      const unfurlT = Math.min(1, s.elapsed / unfurlDuration);
+      const easeOut = 1 - Math.pow(1 - unfurlT, 3);
+      const scale = this.reducedMotion ? 1 : 0.84 + 0.16 * easeOut;
 
-      const fadeOutT = s.life < 0.24 ? Math.max(0, s.life / 0.24) : 1;
+      const fadeOutT = s.life < 0.28 ? Math.max(0, s.life / 0.28) : 1;
       const alpha = fadeOutT;
 
-      // Subtle screen-edge flash streaks during initial impact (0..0.28s)
-      if (!this.reducedMotion && s.elapsed < 0.28) {
-        const edgeAlpha = (1 - s.elapsed / 0.28) * 0.28;
-        ctx.save();
-        ctx.globalAlpha = edgeAlpha;
-
-        // Left & right edge luminous gradient vignettes
-        const leftGrad = ctx.createLinearGradient(0, 0, 110, 0);
-        leftGrad.addColorStop(0, s.color);
-        leftGrad.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = leftGrad;
-        ctx.fillRect(0, 0, 110, canvasH);
-
-        const rightGrad = ctx.createLinearGradient(canvasW, 0, canvasW - 110, 0);
-        rightGrad.addColorStop(0, s.accentColor);
-        rightGrad.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = rightGrad;
-        ctx.fillRect(canvasW - 110, 0, 110, canvasH);
-
-        // Edge diagonal speed streaks
-        ctx.strokeStyle = s.color;
-        ctx.lineWidth = 2.5;
-        for (let i = 0; i < 6; i++) {
-          const sy = 95 + i * 95 + ((s.seed * 17 + i * 29) % 30);
-          const len = 65 + ((i * 23) % 55);
-          ctx.beginPath();
-          ctx.moveTo(0, sy);
-          ctx.lineTo(len, sy - 16);
-          ctx.stroke();
-
-          ctx.strokeStyle = i % 2 === 0 ? s.accentColor : s.color;
-          ctx.beginPath();
-          ctx.moveTo(canvasW, sy + 12);
-          ctx.lineTo(canvasW - len, sy + 28);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      // Main skewed italic arcade banner
       const cx = canvasW / 2;
-      const cy = 166 + s.yOffset;
+      const cy = 152 + s.yOffset;
 
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(cx, cy);
       ctx.scale(scale, scale);
-      ctx.transform(1, 0, -0.16, 1, 0, 0);
 
-      // Measure text to size the kinetic ribbon
-      ctx.font = 'italic 900 32px Inter, system-ui, sans-serif';
+      // Measure serif title to size the gilded parchment scroll ribbon
+      ctx.font = '700 26px Cinzel, Georgia, serif';
       const mainWidth = ctx.measureText(s.text).width;
-      const ribbonW = Math.max(250, mainWidth + 74);
-      const ribbonH = s.subtext ? 54 : 44;
+      let subWidth = 0;
+      if (s.subtext) {
+        ctx.font = '700 12px Georgia, Inter, serif';
+        subWidth = ctx.measureText(s.subtext).width;
+      }
+      const ribbonW = Math.max(290, Math.max(mainWidth, subWidth) + 92);
+      const ribbonH = s.subtext ? 62 : 48;
 
-      // Diagonal speed lines radiating behind banner
+      // Floating golden star-motes & sunlit leaf petals around the scroll
       if (!this.reducedMotion) {
-        const lineProgress = Math.min(1, s.elapsed / 0.35);
-        const drift = lineProgress * 36;
-        ctx.save();
-        ctx.globalAlpha = alpha * (1 - lineProgress * 0.55) * 0.7;
-        ctx.strokeStyle = s.accentColor;
-        ctx.lineWidth = 2;
-        for (let i = -3; i <= 3; i++) {
-          if (i === 0) continue;
-          const ly = i * 9;
-          const startX = -ribbonW * 0.65 - drift * (i % 2 === 0 ? 1 : 0.7);
-          const endX = ribbonW * 0.65 + drift * (i % 2 === 0 ? 0.7 : 1);
+        const drift = s.elapsed * 28;
+        for (let i = 0; i < 6; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          const idx = Math.floor(i / 2);
+          const mx = side * (ribbonW / 2 + 18 + idx * 14 + drift * 0.45);
+          const my = (idx - 1) * 16 + Math.sin(s.elapsed * 5 + s.seed + i) * 4;
+          ctx.fillStyle = i % 2 === 0 ? '#E6A82E' : '#FAF3E0';
           ctx.beginPath();
-          ctx.moveTo(startX, ly);
-          ctx.lineTo(startX + 48, ly);
-          ctx.moveTo(endX - 48, ly);
-          ctx.lineTo(endX, ly);
-          ctx.stroke();
+          ctx.arc(mx, my, 2.8 + (i % 2), 0, Math.PI * 2);
+          ctx.fill();
         }
-        ctx.restore();
       }
 
-      // Dark obsidian backing plate with angled rim
-      ctx.fillStyle = 'rgba(13, 17, 36, 0.88)';
-      ctx.strokeStyle = PALETTE.void;
-      ctx.lineWidth = 4;
+      // Soft warm drop shadow behind scroll
+      ctx.fillStyle = 'rgba(43, 30, 22, 0.28)';
       ctx.beginPath();
-      ctx.roundRect(-ribbonW / 2, -ribbonH / 2, ribbonW, ribbonH, 6);
+      ctx.roundRect(-ribbonW / 2 + 3, -ribbonH / 2 + 5, ribbonW, ribbonH, 10);
+      ctx.fill();
+
+      // Ornate diamond filigree end-caps on left & right
+      ctx.fillStyle = '#C8962E';
+      ctx.strokeStyle = PALETTE.void;
+      ctx.lineWidth = 2;
+      for (const side of [-1, 1]) {
+        const ex = side * (ribbonW / 2 + 4);
+        ctx.beginPath();
+        ctx.moveTo(ex, -11);
+        ctx.lineTo(ex + side * 12, 0);
+        ctx.lineTo(ex, 11);
+        ctx.lineTo(ex - side * 6, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Illuminated parchment ribbon body
+      const grad = ctx.createLinearGradient(0, -ribbonH / 2, 0, ribbonH / 2);
+      grad.addColorStop(0, '#FDF8EA');
+      grad.addColorStop(0.55, '#FAF0D7');
+      grad.addColorStop(1, '#EADAB3');
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = '#7A561E';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(-ribbonW / 2, -ribbonH / 2, ribbonW, ribbonH, 10);
       ctx.fill();
       ctx.stroke();
 
-      // Bright top & bottom arcade rim bars
+      // Inner antique-gold trim rule
+      ctx.strokeStyle = '#D99B26';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(-ribbonW / 2 + 5, -ribbonH / 2 + 5, ribbonW - 10, ribbonH - 10, 6);
+      ctx.stroke();
+
+      // Top colored role-accent jewel dot
       ctx.fillStyle = s.color;
-      ctx.fillRect(-ribbonW / 2 + 4, -ribbonH / 2, ribbonW - 8, 3.5);
-      ctx.fillStyle = s.accentColor;
-      ctx.fillRect(-ribbonW / 2 + 4, ribbonH / 2 - 3.5, ribbonW - 8, 3.5);
+      ctx.strokeStyle = PALETTE.void;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(0, -ribbonH / 2, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-      // Left & right bright impact ticks
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(-ribbonW / 2 - 8, -5, 12, 10);
-      ctx.fillRect(ribbonW / 2 - 4, -5, 12, 10);
-
-      // Main italic display text (heavy dark ink outline + bright fill + crisp top rim)
-      const mainY = s.subtext ? -6 : 1;
+      // Main classic wizardry serif title
+      const mainY = s.subtext ? -7 : 1;
+      ctx.font = '700 25px Cinzel, Georgia, serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = 7;
-      ctx.strokeStyle = PALETTE.void;
-      ctx.strokeText(s.text, 0, mainY);
+      ctx.fillStyle = 'rgba(217, 155, 38, 0.35)';
+      ctx.fillText(s.text, 0, mainY + 1.5);
+      ctx.fillStyle = '#2B1E16';
+      ctx.fillText(s.text, 0, mainY);
 
-      // Bright rim highlight offset slightly upward
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(s.text, 0, mainY - 1.5);
-
-      ctx.fillStyle = s.color;
-      ctx.fillText(s.text, 0, mainY + 0.5);
-
-      // Optional subtext line
+      // Optional subtext line in warm bronze ink
       if (s.subtext) {
-        ctx.font = 'italic 800 13px Inter, system-ui, sans-serif';
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = PALETTE.void;
-        ctx.strokeText(s.subtext.toUpperCase(), 0, 17);
-        ctx.fillStyle = s.accentColor;
-        ctx.fillText(s.subtext.toUpperCase(), 0, 17);
+        ctx.font = '700 12px Georgia, Inter, serif';
+        ctx.fillStyle = '#6B4E23';
+        ctx.fillText(s.subtext, 0, 16);
       }
 
       ctx.restore();
