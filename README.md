@@ -4,10 +4,28 @@
 
 > **Live Demo:** [https://genie-grimoire-427879760293.asia-southeast1.run.app](https://genie-grimoire-427879760293.asia-southeast1.run.app)
 
+![Genie Grimoire — Sunlit Zelda-Style Observatory Meadow](docs/screenshots/02-zone1-meadow.png)
+
 ### Guides & Quick Links
 - **[Self-Hosting & AI-Tool Setup Guide](docs/SELF_HOSTING_AND_AI_SETUP.md)** — Copy-paste AI preflight prompt, software checklist, local/Cloud Run setup, and how to get a Gemini API key.
-- **[Teacher Classroom Guide & Lesson Script](docs/TEACHER_CLASSROOM_GUIDE.md)** — 20–30 minute non-technical lesson plan with exact try-it-yourself prompts and classroom discussion questions.
+- **[Teacher Classroom Guide (HTML — Printable & Interactive)](docs/teacher-guide.html)** | **[Markdown Companion](docs/TEACHER_CLASSROOM_GUIDE.md)** — 20–30 minute non-technical lesson plan with screenshots, copy-ready try-it-yourself prompts, and discussion questions.
 - **[Get a Gemini API Key (Google AI Studio)](https://aistudio.google.com/apikey)** — Free to start; optional thanks to built-in Zero-Key Simulator Mode.
+
+---
+
+## Visual Tour
+
+| Chapter 1 Scroll & Affinity Picker | Live 4-Rune Spell Casting |
+| :---: | :---: |
+| ![Chapter 1 Scroll](docs/screenshots/01-chapter1-scroll.png) | ![Spell Casting with 4-Rune Highlights](docs/screenshots/03-spell-casting.png) |
+
+| Zone 2 Familiar Dojo | Summoning Shrine Console |
+| :---: | :---: |
+| ![Zone 2 Familiar Dojo](docs/screenshots/04-zone2-dojo.png) | ![Summoning Shrine Console](docs/screenshots/05-summoning-shrine.png) |
+
+| Zone 4 Highland Temple — Hallucination Hydra Boss |
+| :---: |
+| ![Zone 4 Hallucination Hydra Boss Arena](docs/screenshots/06-zone4-hydra.png) |
 
 ---
 

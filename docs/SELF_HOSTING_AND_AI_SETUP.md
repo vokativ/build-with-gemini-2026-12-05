@@ -58,6 +58,8 @@ Play the hosted demo right away at **[https://genie-grimoire-427879760293.asia-s
 2. Paste your `GEMINI_API_KEY` into the **Bring Your Own Key (BYOK)** field.
 3. Your key stays in your browser (`localStorage`) and is forwarded per-request via header — never written to disk on the server.
 
+![Genie Grimoire Chapter 1 Scroll with Element, Spirit Animal, and Voice Conduit](screenshots/01-chapter1-scroll.png)
+
 ### Option B — Local Development with `.env`
 ```bash
 cp .env.example .env
@@ -84,6 +86,8 @@ PROJECT_ID=your-gcp-project-id REGION=asia-southeast1 ./infra/deploy-cloud-run.s
 
 ### Zero-Key Offline Simulator Mode
 No API key at all? Just run `npm install && npm run dev` without setting `GEMINI_API_KEY`. Every zone, elemental spell, Protection Ring guardrail lesson, Familiar Dojo stage, and Hydra boss phase works out of the box using the built-in deterministic **Arcane Simulator**, browser speech synthesis fallback, and offline everyday-English coaching templates.
+
+![Summoning Shrine Familiar Console](screenshots/05-summoning-shrine.png)
 
 ---
 

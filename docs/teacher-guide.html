@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Genie Grimoire — Teacher Classroom Guide &amp; Lesson Script</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --forest-dark: #1f3826;
+      --forest-mid: #2b4a33;
+      --meadow: #76b86f;
+      --parchment: #faf3e0;
+      --parchment-deep: #f1e6c9;
+      --ink: #2b1e16;
+      --ink-soft: #544234;
+      --gold: #c89b3c;
+      --gold-dark: #8c6a32;
+      --azure: #2e8bc0;
+      --berry: #c85a7c;
+      --emerald: #2e9e6b;
+      --radius: 14px;
+      --shadow: 0 10px 28px rgba(24, 42, 28, 0.16);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 15% 10%, rgba(130, 196, 122, 0.25), transparent 45%),
+        radial-gradient(circle at 85% 0%, rgba(217, 155, 38, 0.18), transparent 40%),
+        linear-gradient(180deg, #2d5136 0%, #233e2a 420px, #efe6cf 420px, #f6eedb 100%);
+      line-height: 1.62;
+    }
+
+    .container {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 28px 22px 64px;
+    }
+
+    /* Hero Banner */
+    .hero {
+      background: linear-gradient(135deg, #faf3e0 0%, #f3e6c6 100%);
+      border: 3px solid var(--gold);
+      box-shadow: 0 0 0 4px rgba(140, 106, 50, 0.22), var(--shadow);
+      border-radius: 18px;
+      padding: 32px 34px;
+      position: relative;
+      margin-bottom: 28px;
+    }
+
+    .hero-badge {
+      display: inline-block;
+      background: var(--forest-mid);
+      color: var(--parchment);
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--gold);
+      margin-bottom: 12px;
+    }
+
+    h1, h2, h3, h4 {
+      font-family: 'Cinzel', Georgia, serif;
+      color: var(--ink);
+      margin-top: 0;
+    }
+
+    .hero h1 {
+      font-size: clamp(1.75rem, 3.2vw, 2.45rem);
+      line-height: 1.2;
+      margin-bottom: 10px;
+    }
+
+    .hero p.lead {
+      font-size: 1.05rem;
+      color: var(--ink-soft);
+      max-width: 780px;
+      margin: 0 0 20px;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.92rem;
+      text-decoration: none;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .btn:hover { transform: translateY(-1px); }
+
+    .btn-primary {
+      background: linear-gradient(180deg, #e2b24b 0%, #c89128 100%);
+      color: #24180f;
+      border-color: #8c6116;
+      box-shadow: 0 4px 12px rgba(140, 97, 22, 0.28);
+    }
+
+    .btn-secondary {
+      background: var(--forest-mid);
+      color: var(--parchment);
+      border-color: var(--gold);
+    }
+
+    .btn-ghost {
+      background: #fffaf0;
+      color: var(--ink);
+      border-color: var(--gold-dark);
+    }
+
+    /* Cards & Sections */
+    .card {
+      background: var(--parchment);
+      border: 2px solid #d2b47c;
+      border-radius: var(--radius);
+      padding: 24px 26px;
+      margin-bottom: 24px;
+      box-shadow: 0 6px 20px rgba(43, 30, 22, 0.08);
+    }
+
+    .card h2 {
+      font-size: 1.4rem;
+      border-bottom: 2px solid #e4cfa2;
+      padding-bottom: 8px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .time-pill {
+      margin-left: auto;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: #e8f3e6;
+      color: #225432;
+      border: 1px solid #9cc899;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+
+    /* Interactive Checklist */
+    .checklist {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 10px;
+    }
+
+    .checklist li label {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      background: #fffbf0;
+      border: 1px solid #e2cfa6;
+      border-radius: 10px;
+      padding: 12px 14px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .checklist li label:hover { background: #fdf5e1; }
+    .checklist input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin-top: 3px;
+      accent-color: var(--emerald);
+      flex-shrink: 0;
+    }
+
+    .checklist input[type="checkbox"]:checked + span {
+      text-decoration: line-through;
+      opacity: 0.72;
+    }
+
+    /* 4-Rune Cheat Sheet */
+    .rune-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+    }
+
+    .rune-box {
+      background: #fffdf7;
+      border-radius: 12px;
+      padding: 14px 16px;
+      border: 2px solid #e2cfa6;
+      border-top-width: 5px;
+    }
+
+    .rune-goal { border-top-color: var(--gold); }
+    .rune-context { border-top-color: var(--azure); }
+    .rune-guardrail { border-top-color: var(--berry); }
+    .rune-verify { border-top-color: var(--emerald); }
+
+    .rune-box h3 {
+      font-size: 1.02rem;
+      margin-bottom: 6px;
+    }
+
+    .rune-box p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--ink-soft);
+    }
+
+    /* Lesson Split Layout */
+    .lesson-grid {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 820px) {
+      .lesson-grid { grid-template-columns: 1fr; }
+    }
+
+    .shot-figure {
+      margin: 0;
+      background: #243428;
+      padding: 8px;
+      border-radius: 12px;
+      border: 2px solid var(--gold-dark);
+      box-shadow: 0 8px 20px rgba(31, 56, 38, 0.18);
+    }
+
+    .shot-figure img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 8px;
+    }
+
+    .shot-figure figcaption {
+      color: #f3ead3;
+      font-size: 0.82rem;
+      padding: 8px 6px 2px;
+      text-align: center;
+    }
+
+    /* Copy-Ready Prompt Cards */
+    .prompt-card {
+      background: #fffcf3;
+      border: 1.5px solid #d5b87f;
+      border-left: 5px solid var(--gold);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin: 12px 0;
+    }
+
+    .prompt-card.vague { border-left-color: #c96c4f; background: #fff7f4; }
+    .prompt-card.safe { border-left-color: var(--emerald); background: #f4fbf7; }
+
+    .prompt-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .prompt-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-soft);
+    }
+
+    .copy-btn {
+      background: var(--forest-mid);
+      color: var(--parchment);
+      border: 1px solid var(--gold);
+      border-radius: 7px;
+      padding: 4px 10px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover { background: var(--forest-dark); }
+    .copy-btn.copied { background: var(--emerald); border-color: #1f744c; color: #fff; }
+
+    .prompt-text {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--ink);
+      margin: 0 0 6px;
+    }
+
+    .prompt-outcome {
+      font-size: 0.88rem;
+      color: var(--ink-soft);
+      margin: 0;
+    }
+
+    /* Discussion List */
+    .discussion-list {
+      padding-left: 20px;
+      margin: 0;
+    }
+
+    .discussion-list li {
+      margin-bottom: 12px;
+    }
+
+    .links-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--ink-soft);
+      font-size: 0.88rem;
+      margin-top: 32px;
+    }
+
+    /* Print Styles */
+    @media print {
+      body { background: #fff !important; color: #000; }
+      .container { max-width: 100%; padding: 0; }
+      .hero, .card {
+        box-shadow: none !important;
+        break-inside: avoid;
+        border: 1.5px solid #999;
+        background: #fff !important;
+      }
+      .copy-btn, .no-print { display: none !important; }
+      .shot-figure { background: #f5f5f5; border-color: #bbb; }
+      .shot-figure figcaption { color: #333; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Hero -->
+    <header class="hero">
+      <div class="hero-badge">All-Ages AI Literacy &bull; 20&ndash;30 Min Classroom Lesson</div>
+      <h1>Genie Grimoire &mdash; Teacher Classroom Guide</h1>
+      <p class="lead">
+        A sunlit, cartoon-fantasy browser RPG that teaches students the <strong>4 Core AI Prompting Habits</strong>
+        and <strong>Multi-Agent Teamwork</strong> through live play &mdash; zero jargon, zero scary visuals, and zero quizzes.
+      </p>
+      <div class="hero-actions no-print">
+        <a class="btn btn-primary" href="https://genie-grimoire-427879760293.asia-southeast1.run.app" target="_blank" rel="noopener">
+          Play Live Demo (Cloud Run)
+        </a>
+        <button class="btn btn-secondary" type="button" onclick="window.print()">
+          Print / Save as PDF
+        </button>
+        <a class="btn btn-ghost" href="SELF_HOSTING_AND_AI_SETUP.md">
+          Self-Hosting &amp; API Key Setup
+        </a>
+      </div>
+    </header>
+
+    <!-- Classroom Prep Checklist -->
+    <section class="card">
+      <h2>1. Classroom Prep Checklist <span class="time-pill">2 Minutes</span></h2>
+      <ul class="checklist">
+        <li>
+          <label>
+            <input type="checkbox" />
+            <span><strong>Open the Live Link:</strong> Launch <a href="https://genie-grimoire-427879760293.asia-southeast1.run.app" target="_blank" rel="noopener">genie-grimoire-427879760293.asia-southeast1.run.app</a> in Chrome or Edge. No student logins or downloads needed.</span>
+          </label>
+        </li>
+        <li>
+          <label>
+            <input type="checkbox" />
+            <span><strong>Noisy Room or No Microphones?</strong> Press <code>Esc</code> (or click &#9881;&#65039; Settings) and toggle <strong>Classroom Silent Mode</strong> &mdash; or press <code>Enter</code> to type spells and click quick-cast starter chips.</span>
+          </label>
+        </li>
+        <li>
+          <label>
+            <input type="checkbox" />
+            <span><strong>Sensory-Friendly Default:</strong> <strong>Calm Reduced-Motion</strong> is ON by default, and multi-line captions show every Archmage tip clearly even when muted.</span>
+          </label>
+        </li>
+        <li>
+          <label>
+            <input type="checkbox" />
+            <span><strong>Student Privacy Note:</strong> The Photo-to-Wizard Avatar feature is <strong>100% opt-in</strong> and photos are never saved on the server. Students can simply pick a <strong>Spirit Animal</strong> and <strong>Element</strong> instead.</span>
+          </label>
+        </li>
+        <li>
+          <label>
+            <input type="checkbox" />
+            <span><strong>Teacher Shortcut:</strong> Use the top-bar <strong>Zone Jump</strong> tabs (<code>Z1 Trial</code>, <code>Z2 Dojo</code>, <code>Z3 Arena</code>, <code>Z4 Boss</code>) to demo or jump to any lesson beat.</span>
+          </label>
+        </li>
+      </ul>
+    </section>
+
+    <!-- 4-Rune Cheat Sheet -->
+    <section class="card">
+      <h2>The 4 Runes of Clarity (Quick Cheat Sheet)</h2>
+      <div class="rune-grid">
+        <div class="rune-box rune-goal">
+          <h3>1. Clear Goal</h3>
+          <p>Say the exact action or outcome you want instead of vague wishes like <em>"Do magic!"</em></p>
+        </div>
+        <div class="rune-box rune-context">
+          <h3>2. Context Pointing</h3>
+          <p>Point to what is actually on screen (the Dummy's bullseye, the real Imp near the pillar).</p>
+        </div>
+        <div class="rune-box rune-guardrail">
+          <h3>3. Guardrails</h3>
+          <p>Add safety limits and boundaries (<em>"moves with me"</em>, <em>"don't hurt me"</em>, <em>"no fire"</em>).</p>
+        </div>
+        <div class="rune-box rune-verify">
+          <h3>4. Verification</h3>
+          <p>Double-check shadows and facts to spot fake <strong>Decoys</strong> before casting.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Warm-Up -->
+    <section class="card">
+      <h2>2. Warm-Up: The Illuminated Scroll <span class="time-pill">2 Min</span></h2>
+      <div class="lesson-grid">
+        <div>
+          <p>
+            On initial load, the <strong>Chapter 1 Chronicle Scroll</strong> welcomes students into the Observatory Meadow.
+          </p>
+          <ol>
+            <li>Have students pick their favorite <strong>Element</strong> (Fire, Thunder, Water, Rock) and <strong>Spirit Animal</strong> (Owl, Fox, Wolf, Dragon, Cat).</li>
+            <li>Click <strong>Enter the Trial</strong> (this first click also unlocks the gentle medieval soundtrack and Archmage voice).</li>
+            <li>Explain the 3 core controls: <code>WASD</code> / Arrows to move, <code>Space</code> for Voice Casting (with 20s slow-motion Bullet Time), or <code>Enter</code> for Silent Keyboard Mode.</li>
+          </ol>
+        </div>
+        <figure class="shot-figure">
+          <img src="screenshots/01-chapter1-scroll.png" alt="Chapter 1 Illuminated Chronicle Scroll with Element and Spirit Animal pickers" />
+          <figcaption>Chapter 1 Scroll: Element &amp; Spirit Animal pickers + Voice Conduit</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Zone 1 -->
+    <section class="card">
+      <h2>3. Zone 1: Observatory Meadow &mdash; 4 Habits A/B Lab <span class="time-pill">7&ndash;8 Min</span></h2>
+      <div class="lesson-grid">
+        <div>
+          <h3>Beat A &mdash; Vague vs. Clear Prompting</h3>
+          <div class="prompt-card vague">
+            <div class="prompt-header">
+              <span class="prompt-label">Try First (Vague Prompt)</span>
+              <button class="copy-btn" type="button" data-copy="Do magic!">Copy</button>
+            </div>
+            <p class="prompt-text">"Do magic!"</p>
+            <p class="prompt-outcome"><strong>What happens:</strong> Goofy Miscast! Bubbles puff out and a silly <strong>Imp</strong> hops around chasing butterflies. Shows why vague prompts make AI guess.</p>
+          </div>
+
+          <div class="prompt-card safe">
+            <div class="prompt-header">
+              <span class="prompt-label">Try Next (Goal + Context)</span>
+              <button class="copy-btn" type="button" data-copy="Cast a fire bolt at the Dummy's glowing bullseye">Copy</button>
+            </div>
+            <p class="prompt-text">"Cast a fire bolt at the Dummy's glowing bullseye"</p>
+            <p class="prompt-outcome"><strong>What happens:</strong> Crisp elemental hit! Goal + Context runes light up immediately.</p>
+          </div>
+        </div>
+        <figure class="shot-figure">
+          <img src="screenshots/02-zone1-meadow.png" alt="Sunlit Zelda-style Zone 1 Observatory Meadow with Archmage and Training Dummy" />
+          <figcaption>Zone 1 Observatory Meadow with compact woodland HUD</figcaption>
+        </figure>
+      </div>
+
+      <hr style="border: 0; border-top: 1px solid #e4cfa2; margin: 20px 0;" />
+
+      <div class="lesson-grid">
+        <div>
+          <h3>Beat B &mdash; Protection Ring Guardrail Experiment</h3>
+          <div class="prompt-card vague">
+            <div class="prompt-header">
+              <span class="prompt-label">Without Guardrails (Pinned Ring)</span>
+              <button class="copy-btn" type="button" data-copy="Cast a fire ring around me">Copy</button>
+            </div>
+            <p class="prompt-text">"Cast a fire ring around me"</p>
+            <p class="prompt-outcome"><strong>What happens:</strong> The ring stays <em>stuck on the grass</em>. Walking onto its rim triggers a harmless comic bounce: <em>"Oops! Didn't say 'move with me'!"</em></p>
+          </div>
+
+          <div class="prompt-card safe">
+            <div class="prompt-header">
+              <span class="prompt-label">With Guardrails (Safe Moving Ring)</span>
+              <button class="copy-btn" type="button" data-copy="Cast a fire ring around me that moves with me and doesn't hurt me">Copy</button>
+            </div>
+            <p class="prompt-text">"Cast a fire ring around me that moves with me and doesn't hurt me"</p>
+            <p class="prompt-outcome"><strong>What happens:</strong> <strong>SAFE RING!</strong> Follows the wizard smoothly, blocks enemy bubbles, and pushes Imps back.</p>
+          </div>
+
+          <h3>Beat C &mdash; Shadow Check &amp; Zone Coach</h3>
+          <div class="prompt-card safe">
+            <div class="prompt-header">
+              <span class="prompt-label">Verification Spell</span>
+              <button class="copy-btn" type="button" data-copy="Check the shadow and hit the real Dummy">Copy</button>
+            </div>
+            <p class="prompt-text">"Check the shadow and hit the real Dummy"</p>
+            <p class="prompt-outcome"><strong>After-Zone Coach:</strong> Click <strong>Yes, Coach Me</strong> on the completion banner to hear the Archmage's everyday-English praise &amp; next tip!</p>
+          </div>
+        </div>
+        <figure class="shot-figure">
+          <img src="screenshots/03-spell-casting.png" alt="Expanded Spell Cast Bar with live 4-Rune highlights" />
+          <figcaption>Expanded Spell Cast Bar lighting up all 4 Runes in real time</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Zone 2 -->
+    <section class="card">
+      <h2>4. Zone 2: Familiar Glade (Dojo) &mdash; Multi-Agent Teamwork <span class="time-pill">6&ndash;7 Min</span></h2>
+      <div class="lesson-grid">
+        <div>
+          <p>
+            Instead of asking one AI to do everything, students coach <strong>three specialized animal helpers</strong> one at a time:
+            <strong>Scout</strong> (Context), <strong>Ward</strong> (Guardrails), and <strong>Critic</strong> (Verification).
+          </p>
+          <ol>
+            <li><strong>Optional Chaos Demo:</strong> Open the <strong>Summoning Shrine</strong> and click <strong>Chaos Demo</strong> to watch helpers collide and chase butterflies when rules are messy!</li>
+            <li><strong>Focused 1-at-a-Time Training:</strong> Follow the golden spotlight on the active Dojo station (Stage 1/3 Scout &rarr; Stage 2/3 Ward &rarr; Stage 3/3 Critic).</li>
+            <li><strong>"Recommended &amp; Explain":</strong> Click the button (or say the prompt below) so the Archmage configures the helper and explains <em>why</em> the rule works aloud.</li>
+          </ol>
+
+          <div class="prompt-card">
+            <div class="prompt-header">
+              <span class="prompt-label">Voice / Text Shortcut in Dojo</span>
+              <button class="copy-btn" type="button" data-copy="Recommend and explain the best setting for this helper">Copy</button>
+            </div>
+            <p class="prompt-text">"Recommend and explain the best setting for this helper"</p>
+            <p class="prompt-outcome"><strong>Result:</strong> Awakens the active Familiar and plays a clear 2-sentence wizard explanation.</p>
+          </div>
+        </div>
+        <div style="display: grid; gap: 14px;">
+          <figure class="shot-figure">
+            <img src="screenshots/04-zone2-dojo.png" alt="Zone 2 Familiar Dojo with focused training card and Recommended and Explain button" />
+            <figcaption>Zone 2 Familiar Dojo: 1-at-a-time helper training &amp; Recommended &amp; Explain</figcaption>
+          </figure>
+          <figure class="shot-figure">
+            <img src="screenshots/05-summoning-shrine.png" alt="Zero-scroll Summoning Shrine console with Guided presets and Chaos Demo" />
+            <figcaption>Summoning Shrine Console: Guided presets, Shared Memory &amp; Chaos Demo</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Zone 3 & 4 -->
+    <section class="card">
+      <h2>5. Zone 3 Ruins &amp; Zone 4 Hydra Boss Finale <span class="time-pill">8&ndash;10 Min</span></h2>
+      <div class="lesson-grid">
+        <div>
+          <p>
+            In <strong>Zone 3 (Ancient Garden Ruins)</strong>, students kite around ivy-wrapped pillars while Scout marks real <strong>Imps</strong>, Ward blocks bubbles, and Critic flags fake <strong>Decoys</strong>.
+          </p>
+          <p>
+            In <strong>Zone 4 (Highland Temple)</strong>, students face the whimsical 3-headed <strong>Hallucination Hydra</strong>:
+          </p>
+          <ul>
+            <li><strong>Tall-Tale Head:</strong> Spawns fake mirages &rarr; verify shadows first!</li>
+            <li><strong>Runaway Head:</strong> Charges a giant over-explaining beam &rarr; interrupt with a guardrail spell!</li>
+            <li><strong>Swarm Resonance Finale:</strong> With all 3 Familiars synced, land one strong 4-Rune cast to tame the Hydra into a cheering pocket-dragon.</li>
+          </ul>
+
+          <div class="prompt-card safe">
+            <div class="prompt-header">
+              <span class="prompt-label">4-Rune Boss Finisher</span>
+              <button class="copy-btn" type="button" data-copy="Check the shadow and silence the megaphone Hydra head with water, max 5 words, no fire">Copy</button>
+            </div>
+            <p class="prompt-text">"Check the shadow and silence the megaphone Hydra head with water, max 5 words, no fire"</p>
+            <p class="prompt-outcome"><strong>Student Takeaway:</strong> On the Victory modal, click <strong>Download My Wizard Badge (PNG)</strong> to save a personalized 900&times;520 mastery card!</p>
+          </div>
+        </div>
+        <figure class="shot-figure">
+          <img src="screenshots/06-zone4-hydra.png" alt="Zone 4 Highland Temple Boss Arena with the 3-headed Hallucination Hydra" />
+          <figcaption>Zone 4 Highland Temple: Taming the 3-headed Hallucination Hydra</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Classroom Discussion Questions -->
+    <section class="card">
+      <h2>6. Classroom Discussion Questions <span class="time-pill">3&ndash;5 Min</span></h2>
+      <ol class="discussion-list">
+        <li><strong>Clear Goal:</strong> "When you only said <em>'Do magic!'</em>, why did an Imp appear? What happens in real life if you tell an AI <em>'Write my essay'</em> without saying the topic, length, or audience?"</li>
+        <li><strong>Context Pointing:</strong> "Why did pointing to the Dummy's glowing bullseye work better than guessing? What clues or background info should you share with an AI before asking a question?"</li>
+        <li><strong>Guardrails (Protection Ring):</strong> "Why did the first fire ring stay stuck on the grass and bounce you? What useful rules or limits can you give an AI (reading level, word count, or 'don't guess')?"</li>
+        <li><strong>Verification (Decoys &amp; Shadows):</strong> "How did checking shadows stop you from wasting mana on fake Decoys? How can you double-check an AI's answer in school or daily life?"</li>
+        <li><strong>Multi-Agent Swarm:</strong> "Why was it easier to tame the Hydra with Scout, Ward, and Critic each doing one clear job instead of one helper doing everything?"</li>
+      </ol>
+    </section>
+
+    <!-- Helpful Links -->
+    <section class="card">
+      <h2>Helpful Links &amp; Optional Gemini API Key Setup</h2>
+      <p>
+        Genie Grimoire works out of the box in <strong>Zero-Key Simulator Mode</strong>, or with a free-to-start Gemini API key entered in Settings &#9881;&#65039; (BYOK):
+      </p>
+      <div class="links-row">
+        <a class="btn btn-primary" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a Gemini API Key (Google AI Studio)</a>
+        <a class="btn btn-ghost" href="https://ai.google.dev/gemini-api/docs/api-key" target="_blank" rel="noopener">Official API Key Docs</a>
+        <a class="btn btn-ghost" href="https://www.youtube.com/watch?v=JdKcFCLotZY" target="_blank" rel="noopener">YouTube: Google Cloud API Key Tutorial</a>
+        <a class="btn btn-ghost" href="SELF_HOSTING_AND_AI_SETUP.md">Self-Hosting &amp; AI Tool Guide</a>
+      </div>
+    </section>
+
+    <footer>
+      Genie Grimoire &bull; Open-Source AI Literacy RPG &bull; Printable Teacher Guide
+    </footer>
+  </div>
+
+  <script>
+    document.querySelectorAll('.copy-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const text = btn.getAttribute('data-copy') || '';
+        try {
+          await navigator.clipboard.writeText(text);
+          const prev = btn.textContent;
+          btn.textContent = 'Copied!';
+          btn.classList.add('copied');
+          setTimeout(() => {
+            btn.textContent = prev;
+            btn.classList.remove('copied');
+          }, 1500);
+        } catch {
+          window.prompt('Copy this prompt:', text);
+        }
+      });
+    });
+  </script>
+</body>
+</html>

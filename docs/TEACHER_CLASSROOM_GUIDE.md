@@ -1,5 +1,7 @@
 # Genie Grimoire — Teacher Classroom Guide & Lesson Script
 
+> **Primary Interactive & Printable Guide:** Open **[docs/teacher-guide.html](teacher-guide.html)** in any browser for the illustrated, printable version with embedded screenshots, interactive prep checkboxes, and 1-click Copy buttons for every classroom prompt. This Markdown file is the plain-text companion.
+
 Welcome! **Genie Grimoire** is a sunlit, cartoon-fantasy browser RPG designed to help students and beginners build real-world AI habits through play — **no technical jargon, no scary visuals, and no quizzes**.
 
 By the end of a single 20–30 minute session, learners naturally practice the **4 Core AI Habits** (*Clear Goal*, *Context Pointing*, *Guardrails*, and *Verification*) plus **Multi-Agent Teamwork** (*Familiar Swarm*).
