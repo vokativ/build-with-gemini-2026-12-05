@@ -1,28 +1,45 @@
 # Genie Grimoire
 
-**Genie Grimoire** is a cozy, all-ages top-down 2D browser action-RPG that teaches practical AI prompting and multi-agent orchestration through live gameplay — no quizzes, no walls of text, and no scary visuals.
+**Genie Grimoire** is a sunlit, Nintendo Zelda–inspired all-ages 2D browser action-RPG that teaches practical AI prompting and multi-agent orchestration through live gameplay — no quizzes, no walls of text, and no scary visuals.
 
-Players explore an enchanted observatory, cast spells with their voice or keyboard, and coordinate a swarm of AI Familiars while practicing the **4 Core AI Prompting Habits**:
+> **Live Demo:** [https://genie-grimoire-427879760293.asia-southeast1.run.app](https://genie-grimoire-427879760293.asia-southeast1.run.app)
+
+### Guides & Quick Links
+- **[Self-Hosting & AI-Tool Setup Guide](docs/SELF_HOSTING_AND_AI_SETUP.md)** — Copy-paste AI preflight prompt, software checklist, local/Cloud Run setup, and how to get a Gemini API key.
+- **[Teacher Classroom Guide & Lesson Script](docs/TEACHER_CLASSROOM_GUIDE.md)** — 20–30 minute non-technical lesson plan with exact try-it-yourself prompts and classroom discussion questions.
+- **[Get a Gemini API Key (Google AI Studio)](https://aistudio.google.com/apikey)** — Free to start; optional thanks to built-in Zero-Key Simulator Mode.
+
+---
+
+## What Players Learn
+
+Players explore an enchanted sunlit world, cast elemental spells with their voice or keyboard, and coordinate a swarm of Animal Familiars while practicing the **4 Core AI Prompting Habits**:
 
 1. **Clear Goal** — state the exact outcome you want.
 2. **Context Pointing** — ground instructions in what is actually on screen.
-3. **Constraints & Guardrails** — set boundaries (element, scope, length) to prevent chaos.
-4. **Verification** — check for decoys and hallucinations before committing.
+3. **Constraints & Guardrails** — set boundaries (element, safety, scope) so spells help rather than backfire.
+4. **Verification** — check shadows and spot fake **Decoys** before committing.
 
-Every prompt produces an immediate physical effect on the 2D canvas: **Critical Casts** (`>= 0.85`) deal 2.0x damage and refund mana, **Solid Casts** (`0.55–0.84`) land cleanly with a 1-line coaching tip, and **Goofy Miscasts** (`< 0.55`) poof into bubbles or spawn harmless Ambiguity Imps while awarding Experiment XP.
+### Highlights (V2.4)
+- **Sunlit Woodland Fantasy Art Direction:** Pastel-green outdoor meadows, wildflowers, mossy sandstone ruins, gilded parchment banners, and warm wizardry HUD.
+- **Protection Ring Guardrail Lesson:** Cast a fire/thunder/water/rock ring *without* guardrails and it stays pinned and bounces you — add *"moves with me and doesn't hurt me"* and it becomes a moving **Safe Ring** that blocks attacks!
+- **Element & Spirit Animal Customization:** Pick your spell element (**Fire**, **Thunder**, **Water**, **Rock**) with tailored 2D VFX and your Familiar **Spirit Animal** (**Owl**, **Fox**, **Wolf**, **Dragon**, **Cat**).
+- **Opt-In After-Zone Plain-English Coach:** After finishing a zone, optionally receive jargon-free coaching on what you did well and how to level up — read aloud in the Archmage's wizard voice.
+- **Opt-In Photo-to-Wizard Avatar Creator:** Optionally snap a webcam photo or upload an image to turn yourself into a stylized medieval RPG wizard portrait (never saved to disk on the server).
+- **Downloadable Wizard Mastery Badge (PNG):** Export a personalized 900×520 medieval badge card with your Rank, Element, Spirit Animal, 4-Habit bars, and Growth Highlight.
 
 ---
 
 ## 4-Zone Progression
 
-Genie Grimoire flows through four connected zones (with a quick **Zone Jump** bar for teachers and demos):
+Genie Grimoire flows through four connected outdoor zones (with a top-bar **Zone Jump** for teachers and demos):
 
 | Zone | Name | Focus & Mechanics |
 | :--- | :--- | :--- |
-| **Z1** | **Astral Observatory** | Guided movement, first voice/text casts at the Training Dummy, safe vague-vs-guardrail miscast demo, and summoning your first Familiar. |
-| **Z2** | **Familiar Dojo** | Hands-on multi-agent training ground to configure, test, and coordinate your AI Familiar roles (**Scout Sprite**, **Ward Golem**, **Critic Wisp**) before live combat. |
-| **Z3** | **Twilight Courtyard** | Diablo-lite kiting and casting waves against Ambiguity Imps and shimmering Mirage Decoys around the Summoning Shrine. |
-| **Z4** | **Hallucination Hydra** | 3-phase boss arena against a whimsical 3-headed dragon (*Vague*, *Tall-Tale*, and *Runaway* heads), culminating in a 3-Familiar **Swarm Synergy** finale. |
+| **Z1** | **Observatory Meadow** | Guided movement, vague-vs-clear A/B casting on the **Dummy** & **Imp**, the **Protection Ring** guardrail experiment, and Shadow Check verification. |
+| **Z2** | **Familiar Glade (Dojo)** | Focused 1-at-a-time multi-agent training for **Scout**, **Ward**, and **Critic** — with **Chaos Mode** demos and 1-click **Recommended & Explain** spoken Archmage walkthroughs. |
+| **Z3** | **Ancient Garden Ruins** | Diablo-lite kiting around ivy-wrapped pillars against hopping **Imps** and shimmering **Decoys** alongside your trained Familiar swarm. |
+| **Z4** | **Highland Temple (Hydra)** | 3-phase boss arena against the whimsical 3-headed **Hallucination Hydra**, culminating in a 3-Familiar **Swarm Synergy** finale and Mastery Badge export. |
 
 ---
 
@@ -33,12 +50,12 @@ Designed for both solo play and busy classrooms:
 | Input | Action | Details |
 | :--- | :--- | :--- |
 | `W A S D` / `Arrow Keys` | **Move & Kite** | Smooth 8-directional movement with pillar collision slide. |
-| `Tap` or `Hold Space` | **Pre-Warmed Voice Casting** | Mic stream is pre-warmed for instant capture; activates **20s Dynamic Bullet Time** slow-motion so thinkers and younger players never feel rushed. Live 4-Rune chips glow as keywords are spoken. |
-| `Enter` (or click Cast Bar) | **Silent Keyboard Mode** | 100% playable without a microphone — type spells directly or click starter rune chips. |
+| `Tap` or `Hold Space` | **Pre-Warmed Voice Casting** | Mic stream is pre-warmed for instant capture; activates **20s Dynamic Bullet Time** slow-motion so thinkers and younger players never feel rushed. |
+| `Enter` (or click Cast Bar) | **Silent Keyboard Mode** | 100% playable without a microphone — type spells directly or click quick-cast starter chips. |
 | `Shift` | **Arcane Hop (Dash)** | Quick dodge burst with brief invulnerability frames. |
-| `E` | **Interact** | Talk to the Archmage Mentor, open the Familiar Config Drawer, or pass through unlocked Zone Archways. |
+| `E` | **Interact** | Talk to the Archmage Mentor, open the Familiar Shrine, or pass through unlocked Zone Archways. |
 | `1` / `2` / `3` | **Familiar Ping / Hints** | Ping Scout (1), Ward (2), or Critic (3), or trigger starter rune hints while casting. |
-| `Esc` / `P` | **Pause & Settings** | Toggle **Calm Reduced-Motion** (enabled by default for sensory comfort), **Silent Classroom Mode**, captions/audio, and BYOK API key settings. |
+| `Esc` / `P` | **Pause & Settings** | Toggle **Calm Reduced-Motion** (enabled by default), **Classroom Silent Mode**, Gemini opt-out controls, and BYOK API key settings. |
 
 ---
 
@@ -49,56 +66,41 @@ Genie Grimoire runs as a lightweight full-stack TypeScript/React + Express app p
 ```text
 Browser (React 19 + Vite + 2D Canvas + Pre-warmed Web Speech)
    │
-   ├── POST /api/cast           ──▶ gemini-decision-1 (zero-output-token evaluator)
+   ├── POST /api/cast           ──▶ gemini-decision-1 + gemini-3.5-flash-lite (spell eval & wizard coaching tip)
    ├── POST /api/familiar-eval  ──▶ gemini-decision-1 (Familiar rule & swarm check)
-   ├── POST /api/tts            ──▶ gemini-3.8-flash-lite-tts (wise-wizard voice)
+   ├── POST /api/tts            ──▶ gemini-3.8-flash-lite-tts (wise-wizard voice + LRU cache)
+   ├── POST /api/zone-coach     ──▶ gemini-4-neon / gemini-3.5-flash-lite (opt-in everyday-English zone review)
+   ├── POST /api/avatar         ──▶ gemini-2.5-flash-image (opt-in photo-to-wizard portrait)
    └── GET  /api/health         ──▶ Runtime & mode status
 ```
 
-- **Zero-Output-Token Evaluation (`gemini-decision-1`)**: Evaluates spell prompts and Familiar rules with minimal latency and token overhead, mapping scores directly to RPG combat outcomes (`Critical`, `Solid`, `Miscast`) and 4-Habit mastery XP.
-- **Wise-Wizard Voice (`gemini-3.8-flash-lite-tts`)**: Streams expressive Archmage Mentor narration via `/api/tts`, with clean client fallback when muted or offline.
-- **Zero-Key Simulator Fallback**: If no `GEMINI_API_KEY` is configured on the server or via BYOK settings, the backend seamlessly falls back to a deterministic local Simulator so every zone, spell, and Familiar works out of the box.
+- **Zero-Key Simulator Fallback:** If no `GEMINI_API_KEY` is configured on the server or via BYOK settings (or when **Force Simulator** is toggled in Settings), every zone, spell, and Familiar works out of the box locally.
 
 ---
 
 ## Quickstart (Local Development)
 
-### Prerequisites
-- Node.js 20+ (Docker image uses `node:22-alpine`)
-- Optional: a Gemini API key (`GEMINI_API_KEY`) — **not required** thanks to the built-in Simulator fallback.
-
-### Run Locally
 ```bash
+cp .env.example .env   # Optional: add GEMINI_API_KEY=... (skip for Zero-Key Simulator Mode)
 npm install
 npm run dev
 ```
 
-- Frontend (Vite): runs in dev mode alongside the Express API server (`server/index.js`).
-- **BYOK (Bring Your Own Key):** Open **Settings** (`Esc` or `P`) in-game to paste a personal Gemini API key at runtime without modifying server files, or add `GEMINI_API_KEY=...` to a local `.env` file (gitignored).
-
-### Production Build & Local Container Check
-```bash
-npm run build
-npm start
-```
+- **BYOK (Bring Your Own Key):** Open **Settings** (`Esc` or ⚙️) in-game to paste a personal Gemini API key without editing server files.
+- **Production build:** `npm run build && npm start` (serves on port `8080`).
+- For AI coding tool preflight prompts, prerequisites, and API key tutorials, see **[docs/SELF_HOSTING_AND_AI_SETUP.md](docs/SELF_HOSTING_AND_AI_SETUP.md)**.
 
 ---
 
 ## Cloud Run Deployment
 
-The included deployment script builds from source via the multi-stage `Dockerfile` and deploys to Google Cloud Run (`genie-grimoire` in `asia-southeast1`) with strict **scale-to-zero** cost guardrails:
+Deploy from source via the multi-stage `Dockerfile` to Google Cloud Run (`genie-grimoire` in `asia-southeast1`) with strict **scale-to-zero** cost guardrails (`--min-instances=0`, `--max-instances=2`, `--concurrency=80`, `--cpu=1`, `--memory=512Mi`, `--timeout=15s`, `--cpu-throttling`):
 
 ```bash
 ./infra/deploy-cloud-run.sh
 ```
 
-Configured Cloud Run guardrails in [`infra/deploy-cloud-run.sh`](./infra/deploy-cloud-run.sh):
-- `--min-instances=0` (scales to zero when idle)
-- `--max-instances=2` (hard cap on concurrent instances)
-- `--concurrency=80`, `--cpu=1`, `--memory=512Mi`, `--timeout=15s`, `--cpu-throttling`
-- Automatically reads `GEMINI_API_KEY` from the shell environment or local `.env` if present, or deploys in Simulator/BYOK mode if omitted.
-
-You can override defaults via environment variables:
+Override defaults via environment variables:
 ```bash
 PROJECT_ID=my-gcp-project REGION=asia-southeast1 SERVICE_NAME=genie-grimoire ./infra/deploy-cloud-run.sh
 ```
