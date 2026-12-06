@@ -161,8 +161,8 @@ export class GameEngine implements IGameEngine {
   private hopDirY = 0;
 
   // RPG stats
-  private resolve = 5;
-  private readonly maxResolve = 5;
+  private resolve = 100;
+  private readonly maxResolve = 100;
   private mana = 100;
   private readonly maxMana = MANA_RULES.MAX_MANA;
   private xp = 0;
@@ -2537,13 +2537,13 @@ export class GameEngine implements IGameEngine {
           continue;
         }
 
-        this.resolve = Math.max(0, this.resolve - 1);
+        this.resolve = Math.max(0, this.resolve - 20);
         this.player.invulnTimer = 1.2;
         this.sfx.playResolveBump();
         this.effects.spawnRipple(this.player.x, this.player.y, 44, PALETTE.meterResolve, 0.36, 3);
-        this.effects.spawnCallout(this.player.x, this.player.y - 34, '-1 Resolve', PALETTE.meterResolve, 0.95);
+        this.effects.spawnCallout(this.player.x, this.player.y - 34, '-20 Resolve', PALETTE.meterResolve, 0.95);
 
-        // Friendly Time Rewind at 0 Resolve Hearts (never harsh Game Over!)
+        // Friendly Time Rewind at 0 Resolve (never harsh Game Over!)
         if (this.resolve <= 0) {
           this.resolve = this.maxResolve;
           this.mana = this.maxMana;
@@ -2553,7 +2553,7 @@ export class GameEngine implements IGameEngine {
           this.effects.spawnCallout(this.player.x, this.player.y - 48, 'Time Rewind! Full Resolve!', PALETTE.runeGoalGlow, 1.1);
           this.pushCaption(
             'Archmage',
-            'Time Rewind! Your 5 Resolve Hearts are restored — use Shift to Hop or let Ward Golem shield you!',
+            'Time Rewind! Your Resolve is restored — use Shift to Hop or let Ward Golem shield you!',
             'info'
           );
         }
