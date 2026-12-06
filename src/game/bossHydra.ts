@@ -380,3 +380,41 @@ export class HallucinationHydra {
     };
   }
 }
+
+export interface BattleHydraHeadSpec {
+  id: 'tall_tale' | 'mirage' | 'ramble';
+  slot: 'top' | 'middle' | 'bottom';
+  name: string;
+  isReal: boolean;
+  weakness: 'Frost' | 'Spark' | 'Sun';
+  boast?: string;
+}
+
+/**
+ * Turn-based battle helper: generates the 3 Hydra head slots (1 real with shadow + 2 mirages)
+ * and rotates the real head cleanly during ENEMY_TURN shuffles.
+ */
+export function buildBattleHydraHeads(
+  realIndex: number,
+  weakness?: 'Frost' | 'Spark' | 'Sun'
+): BattleHydraHeadSpec[] {
+  const safeReal = ((realIndex % 3) + 3) % 3;
+  const activeWeakness = weakness ?? ELEMENTS[Math.floor(Math.random() * ELEMENTS.length)];
+  const slots: Array<'top' | 'middle' | 'bottom'> = ['top', 'middle', 'bottom'];
+  const ids: Array<'tall_tale' | 'mirage' | 'ramble'> = ['tall_tale', 'mirage', 'ramble'];
+  const names = ['Crown Head (Top)', 'Visor Head (Middle)', 'Collar Head (Bottom)'];
+
+  return slots.map((slot, idx) => ({
+    id: ids[idx],
+    slot,
+    name: names[idx],
+    isReal: idx === safeReal,
+    weakness: activeWeakness,
+    boast: idx === safeReal ? undefined : MIRAGE_BOASTS[idx % MIRAGE_BOASTS.length],
+  }));
+}
+
+export function pickNextHydraRealIndex(prevRealIndex: number): number {
+  const candidates = [0, 1, 2].filter((i) => i !== prevRealIndex);
+  return candidates[Math.floor(Math.random() * candidates.length)] ?? 0;
+}

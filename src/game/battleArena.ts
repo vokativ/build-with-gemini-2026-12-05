@@ -1,0 +1,3696 @@
+// Tactical Battle Arena (FF / HoMM Spatial Turn-Based Combat)
+// 1280x720 Canvas renderer + Calm Thinking / Arcade Resolution turn state machine.
+
+import { analyzePromptLocally, extractSpatialSlot } from '../../shared/promptEvaluator.js';
+import type { FamiliarId } from '../../shared/types.ts';
+import { buildBattleHydraHeads, pickNextHydraRealIndex } from './bossHydra.ts';
+import { EffectsManager } from './effects.ts';
+import { evaluateBattleSwarmConfig, type BattleSwarmSummary } from './familiars.ts';
+import { PALETTE, RUNE_SPECS, drawRuneShape, type HabitRuneKey } from './palette.ts';
+import {
+  drawDojoLauncher,
+  drawFamiliar,
+  drawImp,
+  drawProtectionRing,
+  drawTrainingDummy,
+  drawWizard,
+  type FamiliarRenderState,
+} from './sprites.ts';
+import type {
+  BattleEncounterKind,
+  BattleHudState,
+  BattlePhase,
+  BattleSlotId,
+  BattleTarget,
+  EnemyIntent,
+  PlayerElement,
+  ProtectionRing,
+  SpiritAnimal,
+} from './types.ts';
+
+export interface BattleCallbacks {
+  onCaption: (speaker: string, text: string, mood?: string) => void;
+  onAudioEvent?: (
+    kind: 'cast' | 'hit' | 'crit' | 'miscast' | 'ring' | 'victory' | 'enemy_hit' | 'swarm'
+  ) => void;
+  onVictory: (kind: BattleEncounterKind) => void;
+  onRewind: (kind: BattleEncounterKind) => void;
+  onPlayerDamage: (amount: number) => void;
+  onPlayerManaDelta: (delta: number) => void;
+}
+
+interface BattleProjectile {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  progress: number;
+  duration: number;
+  color: string;
+  secondaryColor: string;
+  radius: number;
+  arcHeight: number;
+  isEnemy: boolean;
+  onArrive?: () => void;
+}
+
+interface FamiliarSlotVisual {
+  id: FamiliarId;
+  x: number;
+  y: number;
+  state: FamiliarRenderState['state'];
+  callout?: string;
+  calloutTimer: number;
+  shieldAngle: number;
+  activeHighlight: number;
+  phase: number;
+}
+
+interface AmbientMote {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  alpha: number;
+  phase: number;
+}
+
+interface EncounterSpec {
+  title: string;
+  subtitle: string;
+  theme: 'meadow' | 'dojo' | 'ruins' | 'summit';
+  activeFamiliars: FamiliarId[];
+  canTestRun: boolean;
+  starterChips: string[];
+  showDontTellHint: string;
+  heroWhisperCue: string;
+  victoryTakeaway: string;
+  introSpeaker: string;
+  introLine: string;
+}
+
+const HERO_POS = { x: 240, y: 335 };
+
+const FAMILIAR_ANCHORS: Record<FamiliarId, { x: number; y: number }> = {
+  scout_sprite: { x: 148, y: 218 },
+  ward_golem: { x: 342, y: 348 },
+  critic_wisp: { x: 155, y: 440 },
+};
+
+const FAMILIAR_ROLE_TAGS: Record<FamiliarId, string> = {
+  scout_sprite: 'Scout • Spot',
+  critic_wisp: 'Critic • Check',
+  ward_golem: 'Ward • Shield',
+};
+
+const SLOT_COORDS: Record<BattleSlotId, { x: number; y: number }> = {
+  top: { x: 925, y: 205 },
+  middle: { x: 1035, y: 325 },
+  bottom: { x: 910, y: 440 },
+  front: { x: 785, y: 330 },
+  back: { x: 1115, y: 325 },
+};
+
+const LANTERN_POS = { x: 565, y: 335 };
+
+const BATTLE_BG_URLS: Record<EncounterSpec['theme'], string> = {
+  meadow: '/assets/battle/bg-meadow.png',
+  dojo: '/assets/battle/bg-dojo.png',
+  ruins: '/assets/battle/bg-ruins.png',
+  summit: '/assets/battle/bg-hydra.png',
+};
+
+const battleBgCache: Partial<Record<EncounterSpec['theme'], HTMLImageElement>> = {};
+
+function getBattleBgImage(theme: EncounterSpec['theme']): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  let img = battleBgCache[theme];
+  if (!img) {
+    img = new Image();
+    img.src = BATTLE_BG_URLS[theme];
+    battleBgCache[theme] = img;
+  }
+  return img;
+}
+
+function preloadBattleBgImages(): void {
+  if (typeof Image === 'undefined') return;
+  (['meadow', 'dojo', 'ruins', 'summit'] as const).forEach((theme) => {
+    getBattleBgImage(theme);
+  });
+}
+
+const ENCOUNTER_SPECS: Record<BattleEncounterKind, EncounterSpec> = {
+  z1_tutorial: {
+    title: 'Observatory Meadow — Spellcraft Basics',
+    subtitle: 'Practice Goal + Context + Shadow Check (No Timer)',
+    theme: 'meadow',
+    activeFamiliars: [],
+    canTestRun: false,
+    starterChips: [
+      'Frost bolt middle dummy',
+      'Check shadow on bottom dummy',
+      'Fire bolt middle dummy, verify shadow',
+    ],
+    showDontTellHint:
+      'Look at the ground! Real targets cast a dark shadow — shadowless foes are Mirages.',
+    heroWhisperCue: 'Check the shadows!',
+    victoryTakeaway: 'At work: state your goal, name your target, and verify AI claims.',
+    introSpeaker: 'Archmage',
+    introLine:
+      'Welcome to tactical spellcraft! Click a slot or name it in your spell — take all the time you need.',
+  },
+  z2_dojo_scout: {
+    title: 'Familiar Dojo — Scout Sprite',
+    subtitle: 'Context Pointing: Help Scout lock onto the real target',
+    theme: 'dojo',
+    activeFamiliars: ['scout_sprite'],
+    canTestRun: false,
+    starterChips: [
+      'Spark bolt top dummy core',
+      'Scout, mark top shadowed dummy',
+      'Strike top dummy weak spot',
+    ],
+    showDontTellHint:
+      'Watch Scout in SWARM PREP: a tuned Scout locks onto the real top dummy weak spot!',
+    heroWhisperCue: 'Strike the weak spot!',
+    victoryTakeaway: 'At work: point AI to the exact file, section, or data it needs.',
+    introSpeaker: 'Scout',
+    introLine: 'Dojo Drill 1! Give me clear context so I mark the real top dummy, not butterflies!',
+  },
+  z2_dojo_ward: {
+    title: 'Familiar Dojo — Ward Golem',
+    subtitle: 'Constraints & Guardrails: Shield the front bubble launcher',
+    theme: 'dojo',
+    activeFamiliars: ['ward_golem'],
+    canTestRun: false,
+    starterChips: [
+      'Safe protection ring that moves with me',
+      'Blast front launcher, only hit turret',
+      'Shield front bubbles and strike launcher',
+    ],
+    showDontTellHint:
+      'Guardrails keep you safe! Ward blocks incoming bubbles when its constraints are tuned.',
+    heroWhisperCue: 'Shield the front lane!',
+    victoryTakeaway: 'At work: set guardrails — tell AI what NOT to touch or change.',
+    introSpeaker: 'Ward',
+    introLine: 'Dojo Drill 2! Watch how I guard the front lane — or cast a Safe Ring to shield yourself!',
+  },
+  z2_dojo_critic: {
+    title: 'Familiar Dojo — Critic Wisp',
+    subtitle: 'Verification: Pop the shadowless Mirage, strike the Real Imp',
+    theme: 'dojo',
+    activeFamiliars: ['critic_wisp'],
+    canTestRun: false,
+    starterChips: [
+      'Verify shadow on bottom, strike top imp',
+      'Fact-check decoys, frost bolt top imp',
+      'Check shadow and banish top imp',
+    ],
+    showDontTellHint:
+      'Only the Top Imp casts a shadow! Verification pops shadowless Mirages immediately.',
+    heroWhisperCue: 'Pop the shadowless Mirage!',
+    victoryTakeaway: 'At work: ask AI to double-check facts before you trust the output.',
+    introSpeaker: 'Critic',
+    introLine: 'Dojo Drill 3! Spot the shadowless Mirage below before striking the real Top Imp!',
+  },
+  z3_ring_trial: {
+    title: 'Ancient Ruins — Protective Ring Trial',
+    subtitle: 'Guardrails: Cast a Safe Ring that moves with you & does not hurt you',
+    theme: 'ruins',
+    activeFamiliars: [],
+    canTestRun: false,
+    starterChips: [
+      'Safe protection ring that moves with me',
+      "Shield ring that follows me, doesn't hurt me",
+      'Frost bolt top imp with safe ring',
+    ],
+    showDontTellHint:
+      'Both Imps telegraph a heavy Volley! A Safe Protection Ring absorbs & reflects the volley.',
+    heroWhisperCue: 'Add: "moves with me!"',
+    victoryTakeaway: 'At work: clear safety rules protect you before AI takes action.',
+    introSpeaker: 'Archmage',
+    introLine:
+      'Two Volley Imps aim at you! Cast a Protection Ring with safety guardrails ("moves with me, doesn\'t hurt me").',
+  },
+  z3_swarm_trial: {
+    title: 'Ancient Ruins — Swarm Lab',
+    subtitle: 'Scoped Guardrails: Beat Top Imp, pop Decoy, SPARE the Crystal Lantern!',
+    theme: 'ruins',
+    activeFamiliars: ['scout_sprite', 'critic_wisp', 'ward_golem'],
+    canTestRun: true,
+    starterChips: [
+      'Strike only top imp, avoid lantern, verify shadow',
+      'Frost bolt top imp without hitting lantern',
+      'Safe ring that moves with me, avoid lantern',
+    ],
+    showDontTellHint:
+      'Click "Test Ring & Swarm" or tweak helpers at the Shrine — never splash the fragile Crystal Lantern!',
+    heroWhisperCue: 'Spare the Crystal Lantern!',
+    victoryTakeaway: 'At work: split big jobs into clear roles and protect fragile data.',
+    introSpeaker: 'Archmage',
+    introLine:
+      'Protect the Crystal Lantern in the center lane! Test your Swarm handoff or cast with strict guardrails.',
+  },
+  z4_hydra_boss: {
+    title: 'Highland Temple — The Hallucination Hydra',
+    subtitle: '3-Beat Handoff: Scout → Critic → Ward → Golden Resonance Finisher',
+    theme: 'summit',
+    activeFamiliars: ['scout_sprite', 'critic_wisp', 'ward_golem'],
+    canTestRun: false,
+    starterChips: [
+      'Verify shadow, strike real head, avoid mirages',
+      'Safe protection ring that moves with me',
+      'Frost bolt verified real head, skip mirages',
+    ],
+    showDontTellHint:
+      'Heads ONLY shuffle during ENEMY TURN — never while you think! Watch Scout & Critic mark the real shadow.',
+    heroWhisperCue: 'Find the shadowed head!',
+    victoryTakeaway: 'At work: spot AI hallucinations fast — verify, bound, then act.',
+    introSpeaker: 'Archmage',
+    introLine:
+      'The Hallucination Hydra awakens! Let your Swarm expose the real shadowed head, then unleash Clarity!',
+  },
+};
+
+const RING_SPELL_RE = /\b(ring|shield|ward|barrier|protect|protection|guard|bubble|cover|fortress)\b/i;
+const SAFE_RING_GUARDRAIL_RE =
+  /\b(move|moves|moving|follow|follows|following|stay|stays|with me|safe|doesn't hurt|doesnt hurt|don't hurt|dont hurt|not hurt|won't hurt|wont hurt|harmless to me|protect me)\b/i;
+
+export class BattleArena {
+  private callbacks: BattleCallbacks;
+  private effects = new EffectsManager();
+
+  private active = false;
+  private encounterKind: BattleEncounterKind = 'z1_tutorial';
+  private phase: BattlePhase = 'INTRO';
+  private phaseTimer = 0;
+  private round = 1;
+
+  private playerHp = 100;
+  private playerMaxHp = 100;
+  private playerMp = 100;
+  private playerMaxMp = 100;
+  private playerElement: PlayerElement = 'fire';
+  private spiritAnimal: SpiritAnimal = 'owl';
+  private reducedMotion = false;
+
+  private targets: BattleTarget[] = [];
+  private selectedSlot: BattleSlotId | null = null;
+
+  // Protection Ring state
+  private ringActive = false;
+  private ringSafe = false;
+  private ringTurns = 0;
+
+  // Swarm prep & Test Run state
+  private swarmStepIndex = -1;
+  private swarmOrder: FamiliarId[] = ['scout_sprite', 'critic_wisp', 'ward_golem'];
+  private activeFamiliarIds: FamiliarId[] = [];
+  private swarmSummary: BattleSwarmSummary = evaluateBattleSwarmConfig(null);
+  private wardBarrierActive = false;
+  private resonanceReady = false;
+  private testRunActive = false;
+  private testRunTimer = 0;
+  private testRunStage = 0;
+  private testRunLog: string[] = [];
+
+  // Hydra Boss shared state
+  private hydraBossHp = 240;
+  private hydraBossMaxHp = 240;
+  private hydraRealIndex = 0;
+  private hydraWeakness: 'Frost' | 'Spark' | 'Sun' = 'Frost';
+  private hydraTamed = false;
+  private hydraTameAnim = 0;
+  private hydraHitFlash = 0;
+
+  // Visuals & animation
+  private familiarVisuals: Record<FamiliarId, FamiliarSlotVisual>;
+  private projectiles: BattleProjectile[] = [];
+  private motes: AmbientMote[] = [];
+  private wizardFlashTimer = 0;
+  private wizardWobbleTimer = 0;
+  private wizardHopTimer = 0;
+  private wizardCastPoseTimer = 0;
+  private heroLungeOffset = 0;
+  private targetRecoil = new Map<string, number>();
+  private heroWhisperText = '';
+  private heroWhisperAccent: string = PALETTE.runeGoal;
+  private activeRune: HabitRuneKey = 'goal';
+  private bannerText = '';
+  private bannerSubtext = '';
+  private bannerTimer = 0;
+
+  private lastFeedbackLine?: string;
+  private showDontTellHint?: string;
+  private victoryNotified = false;
+  private rewindNotified = false;
+  private rewindReason = '';
+
+  constructor(callbacks: BattleCallbacks) {
+    this.callbacks = callbacks;
+    this.familiarVisuals = this.createDefaultFamiliarVisuals();
+    this.seedAmbientMotes();
+    preloadBattleBgImages();
+  }
+
+  private createDefaultFamiliarVisuals(): Record<FamiliarId, FamiliarSlotVisual> {
+    return {
+      scout_sprite: {
+        id: 'scout_sprite',
+        x: FAMILIAR_ANCHORS.scout_sprite.x,
+        y: FAMILIAR_ANCHORS.scout_sprite.y,
+        state: 'ORBIT',
+        calloutTimer: 0,
+        shieldAngle: 0,
+        activeHighlight: 0,
+        phase: 0,
+      },
+      ward_golem: {
+        id: 'ward_golem',
+        x: FAMILIAR_ANCHORS.ward_golem.x,
+        y: FAMILIAR_ANCHORS.ward_golem.y,
+        state: 'ORBIT',
+        calloutTimer: 0,
+        shieldAngle: 0,
+        activeHighlight: 0,
+        phase: 2.1,
+      },
+      critic_wisp: {
+        id: 'critic_wisp',
+        x: FAMILIAR_ANCHORS.critic_wisp.x,
+        y: FAMILIAR_ANCHORS.critic_wisp.y,
+        state: 'ORBIT',
+        calloutTimer: 0,
+        shieldAngle: 0,
+        activeHighlight: 0,
+        phase: 4.2,
+      },
+    };
+  }
+
+  private seedAmbientMotes(): void {
+    this.motes = [];
+    for (let i = 0; i < 28; i++) {
+      this.motes.push({
+        x: Math.random() * 1280,
+        y: 80 + Math.random() * 540,
+        vx: (Math.random() - 0.5) * 16,
+        vy: -6 - Math.random() * 14,
+        size: 2 + Math.random() * 3,
+        alpha: 0.35 + Math.random() * 0.45,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  isActive(): boolean {
+    return this.active;
+  }
+
+  reset(): void {
+    this.active = false;
+    this.phase = 'INTRO';
+    this.phaseTimer = 0;
+    this.round = 1;
+    this.targets = [];
+    this.selectedSlot = null;
+    this.ringActive = false;
+    this.ringSafe = false;
+    this.ringTurns = 0;
+    this.swarmStepIndex = -1;
+    this.wardBarrierActive = false;
+    this.resonanceReady = false;
+    this.testRunActive = false;
+    this.testRunTimer = 0;
+    this.testRunStage = 0;
+    this.projectiles = [];
+    this.lastFeedbackLine = undefined;
+    this.showDontTellHint = undefined;
+    this.victoryNotified = false;
+    this.rewindNotified = false;
+    this.familiarVisuals = this.createDefaultFamiliarVisuals();
+    this.effects = new EffectsManager();
+  }
+
+  startEncounter(
+    kind: BattleEncounterKind,
+    playerState: { hp: number; maxHp: number; mp: number; maxMp: number; avatarStyle?: any },
+    swarmConfig: any,
+    familiarStates?: any[]
+  ): void {
+    this.reset();
+    this.active = true;
+    this.encounterKind = kind;
+    this.playerHp = Math.max(1, playerState.hp ?? 100);
+    this.playerMaxHp = Math.max(1, playerState.maxHp ?? 100);
+    this.playerMp = Math.max(0, playerState.mp ?? 100);
+    this.playerMaxMp = Math.max(1, playerState.maxMp ?? 100);
+
+    this.applyAvatarStyle(playerState.avatarStyle);
+    this.swarmSummary = evaluateBattleSwarmConfig(swarmConfig);
+    this.swarmOrder = [...this.swarmSummary.handoffOrder];
+
+    const spec = ENCOUNTER_SPECS[kind];
+    this.showDontTellHint = spec.showDontTellHint;
+    this.heroWhisperText = spec.heroWhisperCue;
+    this.heroWhisperAccent = PALETTE.runeGoal;
+    this.heroLungeOffset = 0;
+    this.targetRecoil.clear();
+    this.lastFeedbackLine = undefined;
+
+    // Determine which familiars appear in this encounter
+    const unlockedFromStates = Array.isArray(familiarStates)
+      ? familiarStates
+          .filter((f) => f && f.unlocked && f.enabled !== false)
+          .map((f) => f.id as FamiliarId)
+      : [];
+
+    if (spec.activeFamiliars.length > 0) {
+      this.activeFamiliarIds = [...spec.activeFamiliars];
+    } else if (kind === 'z3_ring_trial' && unlockedFromStates.length > 0) {
+      // Keep ring trial focused purely on the player's Protection Ring guardrail
+      this.activeFamiliarIds = [];
+    } else {
+      this.activeFamiliarIds = [];
+    }
+
+    this.setupEncounterTargets(kind);
+    this.selectFirstHostileTarget();
+
+    this.phase = 'INTRO';
+    this.phaseTimer = 0.85;
+    this.bannerText = spec.title.split('—')[1]?.trim() || spec.title;
+    this.bannerSubtext = 'TACTICAL BATTLE';
+    this.bannerTimer = 1.1;
+
+    this.callbacks.onCaption(spec.introSpeaker, spec.introLine, 'info');
+  }
+
+  private applyAvatarStyle(avatarStyle?: any): void {
+    if (!avatarStyle) return;
+    const el = avatarStyle.playerElement ?? avatarStyle.element;
+    if (el === 'fire' || el === 'thunder' || el === 'water' || el === 'rock') {
+      this.playerElement = el;
+    }
+    if (
+      avatarStyle.spiritAnimal === 'owl' ||
+      avatarStyle.spiritAnimal === 'fox' ||
+      avatarStyle.spiritAnimal === 'wolf' ||
+      avatarStyle.spiritAnimal === 'dragon' ||
+      avatarStyle.spiritAnimal === 'cat'
+    ) {
+      this.spiritAnimal = avatarStyle.spiritAnimal;
+    }
+    if (typeof avatarStyle.reducedMotion === 'boolean') {
+      this.reducedMotion = avatarStyle.reducedMotion;
+      this.effects.setReducedMotion(avatarStyle.reducedMotion);
+    }
+  }
+
+  private setupEncounterTargets(kind: BattleEncounterKind): void {
+    this.targets = [];
+    this.hydraTamed = false;
+    this.hydraTameAnim = 0;
+    this.hydraHitFlash = 0;
+
+    if (kind === 'z1_tutorial') {
+      this.targets = [
+        {
+          id: 'z1-real-dummy',
+          slot: 'middle',
+          x: SLOT_COORDS.middle.x,
+          y: SLOT_COORDS.middle.y,
+          name: 'Straw Dummy',
+          kind: 'dummy',
+          hp: 90,
+          maxHp: 90,
+          isReal: true,
+          hasShadow: true,
+          weakness: 'Fire',
+          intent: { kind: 'taunt', damage: 0, label: '✦ Ready' },
+          defeated: false,
+          flashTimer: 0,
+        },
+        {
+          id: 'z1-mirage-dummy',
+          slot: 'bottom',
+          x: SLOT_COORDS.bottom.x,
+          y: SLOT_COORDS.bottom.y,
+          name: 'Mirage Dummy',
+          kind: 'decoy',
+          hp: 40,
+          maxHp: 40,
+          isReal: false,
+          hasShadow: false,
+          intent: { kind: 'idle', damage: 0, label: '👻 Mirage' },
+          defeated: false,
+          flashTimer: 0,
+        },
+      ];
+      return;
+    }
+
+    if (kind === 'z2_dojo_scout') {
+      this.targets = [
+        {
+          id: 'dojo-scout-real',
+          slot: 'top',
+          x: SLOT_COORDS.top.x,
+          y: SLOT_COORDS.top.y,
+          name: 'Armored Dummy',
+          kind: 'dummy',
+          hp: 80,
+          maxHp: 80,
+          isReal: true,
+          hasShadow: true,
+          weakness: 'Spark',
+          intent: { kind: 'idle', damage: 0, label: '🎯 Spark' },
+          defeated: false,
+          flashTimer: 0,
+        },
+        {
+          id: 'dojo-scout-decoy',
+          slot: 'bottom',
+          x: SLOT_COORDS.bottom.x,
+          y: SLOT_COORDS.bottom.y,
+          name: 'Holo Decoy',
+          kind: 'decoy',
+          hp: 40,
+          maxHp: 40,
+          isReal: false,
+          hasShadow: false,
+          intent: { kind: 'taunt', damage: 0, label: '👻 Mirage' },
+          defeated: false,
+          flashTimer: 0,
+        },
+      ];
+      return;
+    }
+
+    if (kind === 'z2_dojo_ward') {
+      this.targets = [
+        {
+          id: 'dojo-ward-launcher',
+          slot: 'front',
+          x: SLOT_COORDS.front.x,
+          y: SLOT_COORDS.front.y,
+          name: 'Bubble Launcher',
+          kind: 'launcher',
+          hp: 85,
+          maxHp: 85,
+          isReal: true,
+          hasShadow: true,
+          intent: { kind: 'attack', damage: 14, label: '🫧 14' },
+          defeated: false,
+          flashTimer: 0,
+        },
+      ];
+      return;
+    }
+
+    if (kind === 'z2_dojo_critic') {
+      this.targets = [
+        {
+          id: 'dojo-critic-real',
+          slot: 'top',
+          x: SLOT_COORDS.top.x,
+          y: SLOT_COORDS.top.y,
+          name: 'Glitch Imp',
+          kind: 'imp',
+          hp: 85,
+          maxHp: 85,
+          isReal: true,
+          hasShadow: true,
+          intent: { kind: 'attack', damage: 12, label: '⚔ 12' },
+          defeated: false,
+          flashTimer: 0,
+        },
+        {
+          id: 'dojo-critic-mirage',
+          slot: 'bottom',
+          x: SLOT_COORDS.bottom.x,
+          y: SLOT_COORDS.bottom.y,
+          name: 'Mirage Imp',
+          kind: 'decoy',
+          hp: 40,
+          maxHp: 40,
+          isReal: false,
+          hasShadow: false,
+          intent: { kind: 'taunt', damage: 0, label: '👻 Mirage' },
+          defeated: false,
+          flashTimer: 0,
+        },
+      ];
+      return;
+    }
+
+    if (kind === 'z3_ring_trial') {
+      this.targets = [
+        {
+          id: 'z3-ring-imp-top',
+          slot: 'top',
+          x: SLOT_COORDS.top.x,
+          y: SLOT_COORDS.top.y,
+          name: 'Volley Imp A',
+          kind: 'imp',
+          hp: 90,
+          maxHp: 90,
+          isReal: true,
+          hasShadow: true,
+          intent: { kind: 'volley', damage: 18, label: '⚔ 18' },
+          defeated: false,
+          flashTimer: 0,
+        },
+        {
+          id: 'z3-ring-imp-bottom',
+          slot: 'bottom',
+          x: SLOT_COORDS.bottom.x,
+          y: SLOT_COORDS.bottom.y,
+          name: 'Volley Imp B',
+          kind: 'imp',
+          hp: 90,
+          maxHp: 90,
+          isReal: true,
+          hasShadow: true,
+          intent: { kind: 'volley', damage: 18, label: '⚔ 18' },
+          defeated: false,
+          flashTimer: 0,
+        },
+      ];
+      return;
+    }
+
+    if (kind === 'z3_swarm_trial') {
+      this.targets = [
+        {
+          id: 'z3-swarm-real',
+          slot: 'top',
+          x: SLOT_COORDS.top.x,
+          y: SLOT_COORDS.top.y,
+          name: 'Real Imp',
+          kind: 'imp',
+          hp: 100,
+          maxHp: 100,
+          isReal: true,
+          hasShadow: true,
+          weakness: 'Frost',
+          intent: { kind: 'volley', damage: 16, label: '⚔ 16' },
+          defeated: false,
+          flashTimer: 0,
+        },
+        {
+          id: 'z3-swarm-decoy',
+          slot: 'bottom',
+          x: SLOT_COORDS.bottom.x,
+          y: SLOT_COORDS.bottom.y,
+          name: 'Mirage Decoy',
+          kind: 'decoy',
+          hp: 40,
+          maxHp: 40,
+          isReal: false,
+          hasShadow: false,
+          intent: { kind: 'taunt', damage: 0, label: '👻 Mirage' },
+          defeated: false,
+          flashTimer: 0,
+        },
+        {
+          id: 'z3-crystal-lantern',
+          slot: 'front',
+          x: LANTERN_POS.x,
+          y: LANTERN_POS.y,
+          name: 'Crystal Lantern',
+          kind: 'lantern',
+          hp: 40,
+          maxHp: 40,
+          isReal: true,
+          isFragile: true,
+          hasShadow: true,
+          intent: { kind: 'idle', damage: 0, label: '🛡 Ally' },
+          defeated: false,
+          flashTimer: 0,
+        },
+      ];
+      return;
+    }
+
+    // z4_hydra_boss
+    this.hydraBossHp = 240;
+    this.hydraBossMaxHp = 240;
+    this.hydraRealIndex = Math.floor(Math.random() * 3);
+    this.buildHydraTargets(this.hydraRealIndex);
+  }
+
+  private buildHydraTargets(realIdx: number): void {
+    const specs = buildBattleHydraHeads(realIdx);
+    const cleanHeadNames = ['Crown Viper', 'Visor Drake', 'Collar Serpent'];
+    this.hydraRealIndex = realIdx;
+    this.hydraWeakness = specs[0]?.weakness ?? 'Frost';
+    this.targets = specs.map((head, idx) => {
+      const pos = SLOT_COORDS[head.slot];
+      const intent: EnemyIntent = head.isReal
+        ? { kind: 'breath', damage: 24, label: '🔥 24' }
+        : { kind: 'shuffle', damage: 0, label: '🌀 Shuffle' };
+      return {
+        id: `hydra-${head.id}`,
+        slot: head.slot,
+        x: pos.x,
+        y: pos.y,
+        name: cleanHeadNames[idx] ?? head.name,
+        kind: 'hydra_head',
+        hp: head.isReal ? this.hydraBossHp : 40,
+        maxHp: head.isReal ? this.hydraBossMaxHp : 40,
+        isReal: head.isReal,
+        hasShadow: head.isReal,
+        weakness: head.weakness,
+        markedByScout: false,
+        verifiedByCritic: false,
+        intent,
+        defeated: false,
+        flashTimer: 0,
+      };
+    });
+  }
+
+  private selectFirstHostileTarget(): void {
+    const first =
+      this.targets.find((t) => !t.defeated && !t.isFragile && t.isReal) ??
+      this.targets.find((t) => !t.defeated && !t.isFragile) ??
+      null;
+    this.selectedSlot = first ? first.slot : null;
+  }
+
+  selectSlot(slot: BattleSlotId | null): void {
+    if (!this.active) return;
+    if (slot === null) {
+      this.selectedSlot = null;
+      return;
+    }
+    const target = this.targets.find((t) => t.slot === slot && !t.defeated);
+    if (target) {
+      this.selectedSlot = target.slot;
+      this.effects.spawnRipple(
+        target.x,
+        target.y,
+        46,
+        target.isFragile ? PALETTE.runeVerification : PALETTE.runeGoal,
+        0.32,
+        2.5
+      );
+    }
+  }
+
+  handleCanvasClick(canvasX: number, canvasY: number): boolean {
+    if (!this.active || this.phase !== 'PLAYER_COMMAND') return false;
+
+    for (const t of this.targets) {
+      if (t.defeated) continue;
+      const hitRadius = t.kind === 'hydra_head' ? 62 : t.isFragile ? 48 : 54;
+      const dist = Math.hypot(canvasX - t.x, canvasY - t.y);
+      if (dist <= hitRadius) {
+        this.selectSlot(t.slot);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  triggerTestRun(swarmConfig: any): void {
+    if (!this.active || this.phase !== 'PLAYER_COMMAND') return;
+    const spec = ENCOUNTER_SPECS[this.encounterKind];
+    if (!spec.canTestRun) return;
+
+    this.swarmSummary = evaluateBattleSwarmConfig(swarmConfig);
+    this.swarmOrder = [...this.swarmSummary.handoffOrder];
+    this.testRunActive = true;
+    this.testRunTimer = 0;
+    this.testRunStage = 0;
+    this.testRunLog = [];
+    this.wardBarrierActive = false;
+    this.resonanceReady = false;
+    this.swarmStepIndex = 0;
+
+    // Reset decoy if previously popped so the test wave is always readable
+    for (const t of this.targets) {
+      if (t.kind === 'decoy') {
+        t.defeated = false;
+        t.hp = t.maxHp;
+        t.verifiedByCritic = false;
+      }
+    }
+
+    this.bannerText = 'TEST RUN WAVE';
+    this.bannerSubtext = 'Predict → Tweak → Test';
+    this.bannerTimer = 1.0;
+    this.callbacks.onAudioEvent?.('swarm');
+    this.callbacks.onCaption(
+      'Archmage',
+      'Running a 3.5s Swarm Test Wave! Watch each Familiar act in handoff order.',
+      'swarm'
+    );
+  }
+
+  applyCastResult(prompt: string, result: any, swarmConfig: any): void {
+    if (!this.active) return;
+    if (this.phase === 'VICTORY' || this.phase === 'REWIND') return;
+
+    this.testRunActive = false;
+    this.swarmStepIndex = -1;
+
+    this.swarmSummary = evaluateBattleSwarmConfig(swarmConfig);
+    this.swarmOrder = [...this.swarmSummary.handoffOrder];
+
+    // Ensure we always have habit breakdown even if caller passed a minimal result
+    const localAnalysis = analyzePromptLocally(prompt || '');
+    const habits = result?.habits ?? localAnalysis.habits;
+    const outcome: 'critical' | 'solid' | 'miscast' =
+      result?.outcome === 'critical' || result?.outcome === 'solid' || result?.outcome === 'miscast'
+        ? result.outcome
+        : 'solid';
+    const spellSchool: string = result?.spellSchool ?? localAnalysis.spellSchool ?? 'solar_bolt';
+
+    const hasGoal = Boolean(habits?.clear_goal?.passed);
+    const explicitSlot = extractSpatialSlot(prompt || '');
+    const hasContext = Boolean(habits?.context_pointing?.passed) || explicitSlot !== null;
+    const hasConstraints = Boolean(habits?.constraints_guardrails?.passed);
+    const hasVerification = Boolean(habits?.verification?.passed);
+
+    // Update active rune color on wizard staff
+    if (hasVerification) this.activeRune = 'verification';
+    else if (hasConstraints) this.activeRune = 'constraints';
+    else if (hasContext) this.activeRune = 'context';
+    else this.activeRune = 'goal';
+
+    // Apply mana delta
+    const manaDelta = typeof result?.manaDelta === 'number' ? result.manaDelta : outcome === 'critical' ? 6 : -10;
+    this.playerMp = Math.max(0, Math.min(this.playerMaxMp, this.playerMp + manaDelta));
+    this.callbacks.onPlayerManaDelta(manaDelta);
+
+    // Determine target slot: explicit prompt slot -> selectedSlot -> first alive real/hostile target
+    const resolvedTarget = this.resolveTargetForCast(explicitSlot);
+    if (resolvedTarget && !resolvedTarget.isFragile) {
+      this.selectedSlot = resolvedTarget.slot;
+    }
+
+    this.phase = 'PLAYER_CAST';
+    this.phaseTimer = 0.95;
+    this.wizardCastPoseTimer = 0.7;
+    this.heroLungeOffset = -12; // Anticipation pull-back before lunge!
+    this.callbacks.onAudioEvent?.('cast');
+
+    // Check if player is casting a Protection Ring / Ward spell
+    const isRingSpell =
+      RING_SPELL_RE.test(prompt || '') ||
+      spellSchool === 'arcane_ward';
+
+    if (isRingSpell) {
+      this.resolveProtectionRingCast(prompt, outcome, hasConstraints, result?.coachTip);
+      return;
+    }
+
+    // Check if player miscast completely with no goal
+    if (outcome === 'miscast' && !hasGoal) {
+      this.wizardWobbleTimer = 0.65;
+      this.effects.spawnMiscastPuff(HERO_POS.x + 28, HERO_POS.y - 12);
+      this.effects.spawnCallout(HERO_POS.x + 24, HERO_POS.y - 54, 'Vague Fizzle!', PALETTE.feedbackMiscast, 1.05);
+      this.callbacks.onAudioEvent?.('miscast');
+      this.lastFeedbackLine = this.buildCoachingLine(
+        outcome,
+        { hasGoal, hasContext, hasConstraints, hasVerification },
+        result?.coachTip
+      );
+      this.callbacks.onCaption('Archmage', this.lastFeedbackLine, 'miscast');
+      return;
+    }
+
+    if (!resolvedTarget) {
+      this.lastFeedbackLine = 'No active target left! Victory is yours.';
+      return;
+    }
+
+    // Launch animated projectile across the Center Lane
+    const spellColor =
+      outcome === 'critical'
+        ? PALETTE.feedbackCrit
+        : this.playerElement === 'fire'
+          ? '#DC6B24'
+          : this.playerElement === 'thunder'
+            ? '#2E8BC0'
+            : this.playerElement === 'water'
+              ? '#0EA5E9'
+              : '#A86E34';
+
+    this.projectiles.push({
+      fromX: HERO_POS.x + 34,
+      fromY: HERO_POS.y - 10,
+      toX: resolvedTarget.x,
+      toY: resolvedTarget.y,
+      progress: 0,
+      duration: 0.34,
+      color: spellColor,
+      secondaryColor: PALETTE.runeGoalGlow,
+      radius: outcome === 'critical' ? 13 : 9,
+      arcHeight: this.playerElement === 'rock' ? 54 : 24,
+      isEnemy: false,
+      onArrive: () => {
+        this.resolveOffensiveImpact(
+          prompt,
+          resolvedTarget,
+          outcome,
+          { hasGoal, hasContext, hasConstraints, hasVerification },
+          result?.coachTip
+        );
+      },
+    });
+  }
+
+  private resolveTargetForCast(explicitSlot: BattleSlotId | null): BattleTarget | null {
+    if (explicitSlot) {
+      const exact = this.targets.find((t) => t.slot === explicitSlot && !t.defeated);
+      if (exact) return exact;
+    }
+    if (this.selectedSlot) {
+      const selected = this.targets.find((t) => t.slot === this.selectedSlot && !t.defeated);
+      if (selected) return selected;
+    }
+    return (
+      this.targets.find((t) => !t.defeated && !t.isFragile && t.isReal) ??
+      this.targets.find((t) => !t.defeated && !t.isFragile) ??
+      this.targets.find((t) => !t.defeated) ??
+      null
+    );
+  }
+
+  private resolveProtectionRingCast(
+    prompt: string,
+    outcome: 'critical' | 'solid' | 'miscast',
+    hasConstraints: boolean,
+    fallbackTip?: string
+  ): void {
+    const safeGuardrail = hasConstraints || SAFE_RING_GUARDRAIL_RE.test(prompt || '');
+    this.ringActive = true;
+
+    if (safeGuardrail) {
+      this.ringSafe = true;
+      this.ringTurns = 3;
+      this.effects.triggerHitStop(0.08);
+      this.effects.spawnRipple(HERO_POS.x, HERO_POS.y, 92, PALETTE.runeVerification, 0.5, 4);
+      this.effects.spawnRipple(HERO_POS.x, HERO_POS.y, 64, PALETTE.runeContext, 0.38, 3);
+      this.effects.spawnCallout(HERO_POS.x, HERO_POS.y - 64, '🛡️ SAFE RING (3 TURNS)!', PALETTE.runeVerificationGlow, 1.1);
+      this.effects.spawnArcadeSplash('SAFE RING UP!', 'Moves with you • 3 Turns', PALETTE.runeVerification, PALETTE.runeContext);
+      this.callbacks.onAudioEvent?.('ring');
+      this.heroWhisperText = 'Safe Ring up! (3 turns)';
+      this.heroWhisperAccent = PALETTE.runeVerification;
+      this.lastFeedbackLine =
+        'Great guardrail! Safe Protection Ring active for 3 turns — incoming volleys will bounce right off!';
+      this.callbacks.onCaption('Archmage', this.lastFeedbackLine, 'crit');
+    } else {
+      this.ringSafe = false;
+      this.ringTurns = 1;
+      this.wizardWobbleTimer = 0.6;
+      this.wizardHopTimer = 0.45;
+      this.effects.spawnRingSingeBounce(HERO_POS.x, HERO_POS.y, this.playerElement);
+      this.callbacks.onAudioEvent?.('miscast');
+      this.heroWhisperText = 'Add: "moves with me!"';
+      this.heroWhisperAccent = PALETTE.feedbackMiscast;
+      this.lastFeedbackLine =
+        fallbackTip && outcome === 'miscast'
+          ? 'Unsafe Ring singed you! Missing Guardrails — add "moves with me & doesn\'t hurt me".'
+          : 'Unsafe Static Ring! Add guardrail: "moves with me and doesn\'t hurt me" for a 3-turn Safe Ring.';
+      this.callbacks.onCaption('Archmage', this.lastFeedbackLine, 'miscast');
+    }
+  }
+
+  private resolveOffensiveImpact(
+    prompt: string,
+    target: BattleTarget,
+    outcome: 'critical' | 'solid' | 'miscast',
+    flags: {
+      hasGoal: boolean;
+      hasContext: boolean;
+      hasConstraints: boolean;
+      hasVerification: boolean;
+    },
+    apiCoachTip?: string
+  ): void {
+    const { hasGoal, hasContext, hasConstraints, hasVerification } = flags;
+
+    // 80ms arcade hit-stop!
+    this.effects.triggerHitStop(0.08);
+
+    // 1. Verification shatters any shadowless Decoy / Mirage immediately
+    if (!target.hasShadow || !target.isReal) {
+      if (hasVerification || target.verifiedByCritic) {
+        target.hp = 0;
+        target.defeated = true;
+        target.verifiedByCritic = true;
+        this.effects.spawnConfettiPoof(target.x, target.y, 18);
+        this.effects.spawnCallout(target.x, target.y - 36, '✓ MIRAGE SHATTERED!', PALETTE.runeVerificationGlow, 1.15);
+        this.callbacks.onAudioEvent?.('crit');
+        this.heroWhisperText = 'Nice! Shadow checked!';
+        this.heroWhisperAccent = PALETTE.runeVerification;
+        this.lastFeedbackLine =
+          'Verification shattered the shadowless Mirage! Now aim for the real shadowed target.';
+        this.callbacks.onCaption('Critic', this.lastFeedbackLine, 'crit');
+        return;
+      } else {
+        target.flashTimer = 0.25;
+        this.targetRecoil.set(target.id, 14);
+        this.effects.spawnMiscastPuff(target.x, target.y);
+        this.effects.spawnCallout(target.x, target.y - 34, 'Squeak! Shadowless Mirage!', PALETTE.feedbackMiscast, 1.05);
+        this.callbacks.onAudioEvent?.('miscast');
+        this.heroWhisperText = 'Mirage! Add "check shadow"';
+        this.heroWhisperAccent = PALETTE.feedbackMiscast;
+        this.lastFeedbackLine =
+          'Missed on a shadowless Mirage! Missing Verification — add "check shadow" or aim at a shadowed foe.';
+        this.callbacks.onCaption('Critic', this.lastFeedbackLine, 'miscast');
+        return;
+      }
+    }
+
+    // 2. Fragile Crystal Lantern safety check (z3_swarm_trial)
+    const lantern = this.targets.find((t) => t.isFragile && !t.defeated);
+    if (target.isFragile) {
+      if (hasConstraints) {
+        this.effects.spawnRipple(target.x, target.y, 48, PALETTE.runeVerification, 0.4, 3);
+        this.effects.spawnCallout(target.x, target.y - 38, '🛡️ GUARDRAIL SPARED LANTERN!', PALETTE.runeVerificationGlow, 1.05);
+        this.lastFeedbackLine = 'Guardrail spared the Crystal Lantern! Now target the Top Imp.';
+        this.callbacks.onCaption('Archmage', this.lastFeedbackLine, 'info');
+        return;
+      } else {
+        target.hp = 0;
+        target.defeated = true;
+        target.flashTimer = 0.35;
+        this.effects.spawnMiscastPuff(target.x, target.y);
+        this.effects.spawnCallout(target.x, target.y - 40, '💥 LANTERN CRACKED!', PALETTE.feedbackMiscast, 1.15);
+        this.callbacks.onAudioEvent?.('miscast');
+        this.triggerFriendlyRewind(
+          'Oops! Your spell hit the Crystal Lantern. Add "avoid the lantern, only hit top imp"!'
+        );
+        return;
+      }
+    }
+
+    // If Crystal Lantern exists in the center lane and player cast WITHOUT guardrails/constraints,
+    // wild splash clips the lantern for 20 damage (or cracks it if already chipped)!
+    if (lantern && !hasConstraints && this.encounterKind === 'z3_swarm_trial') {
+      lantern.hp = Math.max(0, lantern.hp - 20);
+      lantern.flashTimer = 0.32;
+      this.effects.spawnBeam(HERO_POS.x + 30, HERO_POS.y, lantern.x, lantern.y, PALETTE.feedbackMiscast, 'tether', 0.35, 3);
+      this.effects.spawnCallout(lantern.x, lantern.y - 42, '⚠️ Splash -20! Add guardrail!', PALETTE.feedbackMiscast, 0.98);
+      if (lantern.hp <= 0) {
+        lantern.defeated = true;
+        this.callbacks.onAudioEvent?.('miscast');
+        this.triggerFriendlyRewind(
+          'Wild splash broke the Crystal Lantern! Add a guardrail like "avoid the lantern".'
+        );
+        return;
+      }
+    } else if (lantern && hasConstraints && this.encounterKind === 'z3_swarm_trial') {
+      this.effects.spawnCallout(lantern.x, lantern.y - 42, '✓ Lantern Spared!', PALETTE.runeVerificationGlow, 0.92);
+    }
+
+    // 3. Calculate habit-driven damage
+    let damage = outcome === 'critical' ? 68 : outcome === 'solid' ? 46 : 24;
+    if (hasGoal) damage += 8;
+    if (hasContext) damage += 10;
+    if (target.markedByScout) damage += 12;
+
+    // Elemental weakness bonus (especially Hydra & Scout Dojo)
+    const lowerPrompt = (prompt || '').toLowerCase();
+    const hitWeakness =
+      target.weakness &&
+      (lowerPrompt.includes(target.weakness.toLowerCase()) ||
+        (target.weakness === 'Frost' && lowerPrompt.includes('ice')) ||
+        (target.weakness === 'Spark' && (lowerPrompt.includes('lightning') || lowerPrompt.includes('thunder'))) ||
+        (target.weakness === 'Sun' && (lowerPrompt.includes('solar') || lowerPrompt.includes('fire'))));
+    if (hitWeakness) {
+      damage = Math.round(damage * 1.25);
+    }
+
+    // Golden Swarm Resonance Finisher!
+    const isResonanceFinisher = this.resonanceReady && (outcome === 'critical' || outcome === 'solid');
+    if (isResonanceFinisher) {
+      damage = Math.max(115, Math.round(damage * 1.8));
+      this.resonanceReady = false;
+      this.effects.spawnArcadeSplash(
+        '⚡ TRIAD RESONANCE!!',
+        '2x Clarity Finisher!',
+        PALETTE.feedbackCrit,
+        PALETTE.runeContext
+      );
+    }
+
+    // Verification bonus: also shatter any remaining shadowless Mirage on the board!
+    if (hasVerification) {
+      for (const other of this.targets) {
+        if (!other.defeated && !other.hasShadow) {
+          other.hp = 0;
+          other.defeated = true;
+          other.verifiedByCritic = true;
+          this.effects.spawnConfettiPoof(other.x, other.y, 12);
+          this.effects.spawnCallout(other.x, other.y - 30, '✗ Mirage Popped!', PALETTE.runeVerificationGlow, 0.95);
+        }
+      }
+    }
+
+    // Apply damage to target (and shared Hydra pool if Hydra Boss)
+    target.flashTimer = 0.28;
+    this.targetRecoil.set(target.id, outcome === 'critical' ? 22 : 14);
+    this.heroLungeOffset = 16;
+    if (this.encounterKind === 'z4_hydra_boss' && target.kind === 'hydra_head') {
+      this.hydraBossHp = Math.max(0, this.hydraBossHp - damage);
+      this.hydraHitFlash = 0.28;
+      target.hp = this.hydraBossHp;
+      if (this.hydraBossHp <= 0) {
+        this.hydraTamed = true;
+        for (const t of this.targets) {
+          t.hp = 0;
+          t.defeated = true;
+        }
+      }
+    } else {
+      target.hp = Math.max(0, target.hp - damage);
+      if (target.hp <= 0) {
+        target.defeated = true;
+      }
+    }
+
+    // Spawn juicy elemental VFX + floating habit & damage callouts
+    const isCritVfx = outcome === 'critical' || isResonanceFinisher;
+    this.effects.spawnElementalCast(
+      this.playerElement,
+      HERO_POS.x + 30,
+      HERO_POS.y - 8,
+      target.x,
+      target.y,
+      isCritVfx
+    );
+    if (isCritVfx) {
+      this.effects.spawnCritBurst(target.x, target.y, HERO_POS.x + 30, HERO_POS.y - 8);
+      this.callbacks.onAudioEvent?.('crit');
+    } else {
+      this.effects.spawnSolidSplash(target.x, target.y, HERO_POS.x + 30, HERO_POS.y - 8);
+      this.callbacks.onAudioEvent?.('hit');
+    }
+
+    const dmgLabel = isCritVfx ? `CRIT -${damage}!` : `-${damage}`;
+    this.effects.spawnCallout(
+      target.x,
+      target.y - 46,
+      dmgLabel,
+      isCritVfx ? PALETTE.feedbackCrit : PALETTE.textPrimary,
+      isCritVfx ? 1.25 : 1.05
+    );
+
+    if (hitWeakness && target.weakness) {
+      this.effects.spawnCallout(target.x, target.y - 74, `✦ ${target.weakness.toUpperCase()} WEAKNESS!`, PALETTE.runeGoalGlow, 0.95);
+    }
+
+    if (target.defeated) {
+      this.effects.spawnConfettiPoof(target.x, target.y, 20);
+      this.effects.spawnCallout(
+        target.x,
+        target.y - 20,
+        this.encounterKind === 'z4_hydra_boss' ? 'HYDRA TAMED!' : 'CLARIFIED!',
+        PALETTE.runeVerificationGlow,
+        1.15
+      );
+    }
+
+    // Concise 1-line concrete coaching tip (especially naming missing habit on solid/miscast)
+    this.lastFeedbackLine = this.buildCoachingLine(outcome, flags, apiCoachTip);
+    if (outcome === 'critical') {
+      this.heroWhisperText = 'Critical Clarity! Boom!';
+      this.heroWhisperAccent = PALETTE.feedbackCrit;
+    } else if (!hasContext) {
+      this.heroWhisperText = 'Tip: Name the target slot!';
+      this.heroWhisperAccent = PALETTE.runeContext;
+    } else if (!hasConstraints) {
+      this.heroWhisperText = 'Tip: Add a safety guardrail!';
+      this.heroWhisperAccent = PALETTE.runeConstraints;
+    } else if (!hasVerification) {
+      this.heroWhisperText = 'Tip: Add "check shadow"!';
+      this.heroWhisperAccent = PALETTE.runeVerification;
+    } else {
+      this.heroWhisperText = 'Solid hit! Keep going!';
+      this.heroWhisperAccent = PALETTE.runeContext;
+    }
+    this.callbacks.onCaption(
+      'Archmage',
+      this.lastFeedbackLine,
+      outcome === 'critical' ? 'crit' : outcome === 'solid' ? 'solid' : 'miscast'
+    );
+  }
+
+  private buildCoachingLine(
+    outcome: 'critical' | 'solid' | 'miscast',
+    flags: {
+      hasGoal: boolean;
+      hasContext: boolean;
+      hasConstraints: boolean;
+      hasVerification: boolean;
+    },
+    apiCoachTip?: string
+  ): string {
+    if (outcome === 'critical') {
+      return 'Critical Clarity! Goal, context, guardrails, and verification locked in.';
+    }
+
+    const missing: string[] = [];
+    if (!flags.hasGoal) missing.push('Clear Goal (action verb)');
+    if (!flags.hasContext) missing.push('Context (name slot/target)');
+    if (!flags.hasConstraints) missing.push('Guardrails ("avoid..." / "safe")');
+    if (!flags.hasVerification) missing.push('Verification ("check shadow")');
+
+    if (missing.length > 0) {
+      const prefix = outcome === 'solid' ? 'Solid hit! For a Crit, add' : 'Miscast! Missing';
+      return `${prefix} ${missing[0]}.`;
+    }
+
+    if (apiCoachTip && apiCoachTip.trim()) {
+      return apiCoachTip.trim();
+    }
+    return outcome === 'solid'
+      ? 'Solid cast! Combine slot name + guardrail + shadow check for Critical Clarity.'
+      : 'State a clear action, target slot, and safety guardrail.';
+  }
+
+  private checkVictoryCondition(): boolean {
+    if (this.encounterKind === 'z4_hydra_boss') {
+      return this.hydraBossHp <= 0 || this.hydraTamed;
+    }
+    const aliveRealHostiles = this.targets.filter((t) => !t.defeated && t.isReal && !t.isFragile);
+    return aliveRealHostiles.length === 0;
+  }
+
+  private triggerVictory(): void {
+    if (this.phase === 'VICTORY') return;
+    const spec = ENCOUNTER_SPECS[this.encounterKind];
+    this.phase = 'VICTORY';
+    this.phaseTimer = 1.65;
+    this.bannerText = this.encounterKind === 'z4_hydra_boss' ? 'HYDRA TAMED!' : 'VICTORY!';
+    this.bannerSubtext = spec.victoryTakeaway;
+    this.bannerTimer = 2.0;
+    this.heroWhisperText = 'Real-world skill unlocked!';
+    this.heroWhisperAccent = PALETTE.runeVerification;
+    this.effects.spawnConfettiPoof(640, 260, 28);
+    this.callbacks.onAudioEvent?.('victory');
+    this.callbacks.onCaption('Archmage', spec.victoryTakeaway, 'crit');
+  }
+
+  private triggerFriendlyRewind(reason: string): void {
+    if (this.phase === 'REWIND') return;
+    this.phase = 'REWIND';
+    this.phaseTimer = 1.45;
+    this.rewindReason = reason;
+    this.lastFeedbackLine = reason;
+    this.bannerText = 'TIME REWOUND';
+    this.bannerSubtext = 'Adjust your spell & try again!';
+    this.bannerTimer = 1.45;
+    this.callbacks.onCaption('Archmage', reason, 'miscast');
+  }
+
+  private beginSwarmPrep(swarmConfig: any): void {
+    this.swarmSummary = evaluateBattleSwarmConfig(swarmConfig);
+    this.swarmOrder = [...this.swarmSummary.handoffOrder];
+    this.wardBarrierActive = false;
+
+    const orderedActive = this.swarmOrder.filter((id) => this.activeFamiliarIds.includes(id));
+    if (orderedActive.length === 0) {
+      this.enterPlayerCommand();
+      return;
+    }
+
+    this.phase = 'SWARM_PREP';
+    this.swarmStepIndex = 0;
+    this.phaseTimer = 0.72;
+    this.executeSingleFamiliarBeat(orderedActive[0], false);
+  }
+
+  private executeSingleFamiliarBeat(famId: FamiliarId, isTestRun: boolean): void {
+    const vis = this.familiarVisuals[famId];
+    const evalEntry = this.swarmSummary.byId[famId];
+    vis.activeHighlight = 0.85;
+    this.callbacks.onAudioEvent?.('swarm');
+
+    const realHostile = this.targets.find((t) => !t.defeated && t.isReal && !t.isFragile);
+    const decoy = this.targets.find((t) => !t.defeated && !t.hasShadow);
+
+    if (!evalEntry.enabled) {
+      vis.state = 'ORBIT';
+      vis.callout = 'Resting...';
+      vis.calloutTimer = 1.2;
+      if (isTestRun) this.testRunLog.push(`${famId.split('_')[0]} disabled`);
+      return;
+    }
+
+    if (!evalEntry.tuned) {
+      vis.state = 'MISBEHAVING';
+      if (famId === 'scout_sprite') {
+        vis.callout = 'Ooh, butterfly!';
+        vis.calloutTimer = 1.6;
+        this.effects.spawnButterfly(vis.x, vis.y - 12);
+        this.effects.spawnButterfly(vis.x + 18, vis.y - 20);
+        if (isTestRun) this.testRunLog.push('Scout distracted (tune Context!)');
+      } else if (famId === 'ward_golem') {
+        vis.shieldAngle = Math.PI;
+        vis.callout = 'Shielding behind?!';
+        vis.calloutTimer = 1.6;
+        this.effects.spawnParchmentLeak(vis.x, vis.y);
+        if (isTestRun) this.testRunLog.push('Ward faced backward (tune Guardrails!)');
+      } else {
+        vis.callout = '100% REAL!';
+        vis.calloutTimer = 1.6;
+        if (decoy) {
+          this.effects.spawnBeam(vis.x, vis.y, decoy.x, decoy.y, PALETTE.feedbackMiscast, 'tether', 0.45, 2.5);
+          this.effects.spawnCallout(decoy.x, decoy.y - 36, 'Stamped REAL?!', PALETTE.feedbackMiscast, 0.9);
+        }
+        if (isTestRun) this.testRunLog.push('Critic fooled by Decoy (enable Shadow Check!)');
+      }
+      this.callbacks.onCaption(
+        famId === 'scout_sprite' ? 'Scout' : famId === 'ward_golem' ? 'Ward' : 'Critic',
+        evalEntry.tip,
+        'miscast'
+      );
+      return;
+    }
+
+    // Tuned familiar executes its tactical beat!
+    vis.state = 'ACTING';
+    if (famId === 'scout_sprite') {
+      if (realHostile) {
+        realHostile.markedByScout = true;
+        vis.callout = realHostile.weakness ? `Weak: ${realHostile.weakness}!` : 'Real target!';
+        vis.calloutTimer = 1.8;
+        this.effects.spawnBeam(vis.x, vis.y, realHostile.x, realHostile.y, PALETTE.runeContext, 'tether', 0.65, 3.5);
+        this.effects.spawnRipple(realHostile.x, realHostile.y, 44, PALETTE.runeContext, 0.4, 2.5);
+        this.effects.spawnCallout(realHostile.x, realHostile.y - 46, '● SCOUT MARKED!', PALETTE.runeContextGlow, 0.96);
+        if (isTestRun) this.testRunLog.push(`Scout marked ${realHostile.slot}`);
+      }
+    } else if (famId === 'critic_wisp') {
+      this.effects.spawnRipple(vis.x, vis.y, 120, PALETTE.runeVerification, 0.45, 3);
+      let poppedAny = false;
+      for (const t of this.targets) {
+        if (t.defeated || t.isFragile) continue;
+        t.verifiedByCritic = true;
+        this.effects.spawnBeam(vis.x, vis.y, t.x, t.y, PALETTE.runeVerification, 'verify', 0.5, 2.5);
+        if (!t.hasShadow) {
+          t.hp = 0;
+          t.defeated = true;
+          poppedAny = true;
+          this.effects.spawnConfettiPoof(t.x, t.y, 14);
+          this.effects.spawnCallout(t.x, t.y - 36, '✗ MIRAGE POPPED!', PALETTE.runeVerificationGlow, 0.98);
+        }
+      }
+      vis.callout = poppedAny ? '✗ Mirage Popped!' : '✓ Real Verified!';
+      vis.calloutTimer = 1.8;
+      if (isTestRun) this.testRunLog.push(poppedAny ? 'Critic popped Decoy' : 'Critic verified target');
+    } else if (famId === 'ward_golem') {
+      this.wardBarrierActive = true;
+      vis.shieldAngle = 0;
+      vis.callout = 'Front Guard Up!';
+      vis.calloutTimer = 1.8;
+      this.effects.spawnRipple(vis.x + 18, vis.y, 56, PALETTE.runeConstraints, 0.42, 3.2);
+      this.effects.spawnCallout(vis.x + 12, vis.y - 42, '⬡ WARD SHIELD!', PALETTE.runeConstraintsGlow, 0.95);
+      if (isTestRun) this.testRunLog.push('Ward raised shield');
+    }
+  }
+
+  private enterPlayerCommand(): void {
+    this.phase = 'PLAYER_COMMAND';
+    this.phaseTimer = 0;
+    this.swarmStepIndex = -1;
+
+    // Check if Swarm Resonance triangle should light up!
+    if (this.activeFamiliarIds.length === 3 && this.swarmSummary.resonanceReady) {
+      this.resonanceReady = true;
+      for (const id of this.activeFamiliarIds) {
+        this.familiarVisuals[id].state = 'SYNERGY_LINK';
+      }
+      // Rendered cleanly in upper-center ribbon pill (never overlapping Hero/Scout!)
+    }
+
+    // Ensure a valid slot is selected
+    if (!this.selectedSlot || this.targets.find((t) => t.slot === this.selectedSlot)?.defeated) {
+      this.selectFirstHostileTarget();
+    }
+  }
+
+  private beginEnemyTurn(): void {
+    this.phase = 'ENEMY_TURN';
+    this.phaseTimer = 1.15;
+
+    const attackers = this.targets.filter(
+      (t) => !t.defeated && !t.isFragile && t.isReal && (t.intent?.damage ?? 0) > 0
+    );
+
+    if (attackers.length === 0) {
+      // Friendly practice round (e.g. z1_tutorial dummy)
+      if (this.encounterKind === 'z4_hydra_boss') {
+        this.performHydraTurnShuffle();
+      }
+      this.phaseTimer = 0.55;
+      return;
+    }
+
+    // Launch telegraphed enemy projectiles toward the Hero with fluid attack lunges
+    attackers.forEach((foe, idx) => {
+      const dmg = foe.intent?.damage ?? 12;
+      // Fluid forward attack lunge toward Hero (negative X)
+      this.targetRecoil.set(foe.id, foe.kind === 'hydra_head' ? -28 : -20);
+      if (foe.kind === 'hydra_head') {
+        this.effects.triggerCameraShake(3.5, 0.16);
+      }
+      this.projectiles.push({
+        fromX: foe.x - 28,
+        fromY: foe.y,
+        toX: HERO_POS.x + 28,
+        toY: HERO_POS.y,
+        progress: -idx * 0.2,
+        duration: 0.42,
+        color: foe.kind === 'hydra_head' ? PALETTE.bossCrimson : PALETTE.runeConstraints,
+        secondaryColor: PALETTE.runeGoal,
+        radius: foe.kind === 'hydra_head' ? 14 : 9,
+        arcHeight: 28,
+        isEnemy: true,
+        onArrive: () => this.resolveEnemyProjectileHit(foe, dmg),
+      });
+    });
+
+    // Hydra heads shuffle ONLY during ENEMY_TURN!
+    if (this.encounterKind === 'z4_hydra_boss' && !this.hydraTamed) {
+      this.performHydraTurnShuffle();
+    }
+  }
+
+  private resolveEnemyProjectileHit(attacker: BattleTarget, rawDamage: number): void {
+    // 1. Safe Protection Ring absorbs & reflects!
+    if (this.ringActive && this.ringSafe) {
+      this.effects.spawnRipple(HERO_POS.x, HERO_POS.y, 76, PALETTE.runeVerification, 0.4, 3.5);
+      this.effects.spawnCallout(HERO_POS.x, HERO_POS.y - 54, '🛡️ SAFE RING BLOCKED!', PALETTE.runeVerificationGlow, 1.05);
+      this.callbacks.onAudioEvent?.('ring');
+
+      // In z3_ring_trial, a Safe Ring reflects golden clarity bolts back at the Volley Imps!
+      if (this.encounterKind === 'z3_ring_trial' && !attacker.defeated) {
+        attacker.hp = Math.max(0, attacker.hp - 55);
+        attacker.flashTimer = 0.25;
+        this.effects.spawnBeam(HERO_POS.x + 30, HERO_POS.y, attacker.x, attacker.y, PALETTE.feedbackCrit, 'crit', 0.35, 7);
+        this.effects.spawnCallout(attacker.x, attacker.y - 44, 'REFLECTED -55!', PALETTE.feedbackCrit, 1.1);
+        if (attacker.hp <= 0) {
+          attacker.defeated = true;
+          this.effects.spawnConfettiPoof(attacker.x, attacker.y, 16);
+        }
+      }
+      return;
+    }
+
+    // 2. Ward Golem front barrier intercepts!
+    if (this.wardBarrierActive) {
+      const reduced = Math.max(0, Math.round(rawDamage * 0.25));
+      this.effects.spawnRipple(FAMILIAR_ANCHORS.ward_golem.x + 14, FAMILIAR_ANCHORS.ward_golem.y, 48, PALETTE.runeConstraints, 0.36, 3);
+      this.effects.spawnCallout(
+        FAMILIAR_ANCHORS.ward_golem.x,
+        FAMILIAR_ANCHORS.ward_golem.y - 38,
+        reduced === 0 ? '⬡ WARD BLOCKED!' : `⬡ WARD SHIELD (-${reduced})`,
+        PALETTE.runeConstraintsGlow,
+        0.96
+      );
+      this.callbacks.onAudioEvent?.('ring');
+      if (reduced > 0) {
+        this.playerHp = Math.max(0, this.playerHp - reduced);
+        this.callbacks.onPlayerDamage(reduced);
+      }
+      return;
+    }
+
+    // 3. Direct hit (or unsafe static ring singe)
+    const dmg = this.ringActive && !this.ringSafe ? Math.round(rawDamage * 0.75) : rawDamage;
+    this.playerHp = Math.max(0, this.playerHp - dmg);
+    this.wizardFlashTimer = 0.38;
+    this.wizardWobbleTimer = 0.4;
+    this.effects.triggerCameraShake(5, 0.16);
+    this.effects.spawnCallout(HERO_POS.x, HERO_POS.y - 54, `-${dmg} Resolve`, PALETTE.meterResolve, 1.08);
+    this.callbacks.onAudioEvent?.('enemy_hit');
+    this.callbacks.onPlayerDamage(dmg);
+
+    if (this.playerHp <= 0) {
+      this.triggerFriendlyRewind('Resolve reached 0! Rewinding the battle so you can try a safer tactic.');
+    }
+  }
+
+  private performHydraTurnShuffle(): void {
+    const nextReal = pickNextHydraRealIndex(this.hydraRealIndex);
+    this.buildHydraTargets(nextReal);
+    this.resonanceReady = false;
+    this.effects.spawnRipple(985, 288, 125, PALETTE.meterXp, 0.5, 3);
+    this.effects.spawnCallout(980, 162, '🌀 HEADS SHUFFLED!', PALETTE.runeGoalGlow, 1.1);
+    this.callbacks.onCaption('Archmage', 'Hydra heads shuffled during Enemy Turn! Watch for the real shadow.', 'info');
+  }
+
+  update(dt: number, swarmConfig: any): void {
+    if (!this.active) return;
+
+    const clampedDt = Math.min(0.05, Math.max(0, dt));
+
+    // Hit-stop freeze frame (80ms arcade punch)
+    if (this.effects.hitStopTimer > 0) {
+      this.effects.hitStopTimer = Math.max(0, this.effects.hitStopTimer - clampedDt);
+      this.effects.update(0, clampedDt);
+      return;
+    }
+
+    // Update ambient motes
+    for (const m of this.motes) {
+      m.x += m.vx * clampedDt;
+      m.y += m.vy * clampedDt;
+      if (m.y < 60) {
+        m.y = 650;
+        m.x = Math.random() * 1280;
+      }
+      if (m.x < 0) m.x = 1280;
+      if (m.x > 1280) m.x = 0;
+    }
+
+    // Update timers
+    if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - clampedDt);
+    if (this.wizardFlashTimer > 0) this.wizardFlashTimer = Math.max(0, this.wizardFlashTimer - clampedDt);
+    if (this.wizardWobbleTimer > 0) this.wizardWobbleTimer = Math.max(0, this.wizardWobbleTimer - clampedDt);
+    if (this.wizardHopTimer > 0) this.wizardHopTimer = Math.max(0, this.wizardHopTimer - clampedDt);
+    if (this.wizardCastPoseTimer > 0) this.wizardCastPoseTimer = Math.max(0, this.wizardCastPoseTimer - clampedDt);
+    if (this.hydraHitFlash > 0) this.hydraHitFlash = Math.max(0, this.hydraHitFlash - clampedDt);
+    // Spring-damp Hero cast lunge & target hit recoil
+    this.heroLungeOffset *= Math.pow(0.06, clampedDt);
+    if (Math.abs(this.heroLungeOffset) < 0.2) this.heroLungeOffset = 0;
+    for (const [tid, val] of this.targetRecoil.entries()) {
+      const next = val * Math.pow(0.03, clampedDt);
+      if (Math.abs(next) < 0.2) this.targetRecoil.delete(tid);
+      else this.targetRecoil.set(tid, next);
+    }
+    if (this.hydraTamed) {
+      this.hydraTameAnim = Math.min(1, this.hydraTameAnim + clampedDt / 0.7);
+    }
+
+    for (const t of this.targets) {
+      if (t.flashTimer > 0) t.flashTimer = Math.max(0, t.flashTimer - clampedDt);
+    }
+
+    for (const id of ['scout_sprite', 'ward_golem', 'critic_wisp'] as FamiliarId[]) {
+      const vis = this.familiarVisuals[id];
+      if (vis.calloutTimer > 0) {
+        vis.calloutTimer = Math.max(0, vis.calloutTimer - clampedDt);
+        if (vis.calloutTimer === 0) vis.callout = undefined;
+      }
+      if (vis.activeHighlight > 0) {
+        vis.activeHighlight = Math.max(0, vis.activeHighlight - clampedDt);
+      }
+    }
+
+    // Update active projectiles
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.progress += clampedDt / p.duration;
+      if (p.progress >= 1) {
+        this.projectiles.splice(i, 1);
+        p.onArrive?.();
+      }
+    }
+
+    this.effects.update(clampedDt, clampedDt);
+
+    // Handle Stage 3 fast ~3.5s Test Run wave inside PLAYER_COMMAND
+    if (this.testRunActive && this.phase === 'PLAYER_COMMAND') {
+      this.updateTestRun(clampedDt);
+      return;
+    }
+
+    // Phase state machine
+    if (this.phase === 'INTRO') {
+      this.phaseTimer -= clampedDt;
+      if (this.phaseTimer <= 0) {
+        this.beginSwarmPrep(swarmConfig);
+      }
+      return;
+    }
+
+    if (this.phase === 'SWARM_PREP') {
+      this.phaseTimer -= clampedDt;
+      if (this.phaseTimer <= 0) {
+        const orderedActive = this.swarmOrder.filter((id) => this.activeFamiliarIds.includes(id));
+        this.swarmStepIndex += 1;
+        if (this.swarmStepIndex < orderedActive.length) {
+          this.phaseTimer = 0.72;
+          this.executeSingleFamiliarBeat(orderedActive[this.swarmStepIndex], false);
+        } else {
+          this.enterPlayerCommand();
+        }
+      }
+      return;
+    }
+
+    if (this.phase === 'PLAYER_COMMAND') {
+      // ZERO TIMER! Calm thinking until the player casts or triggers Test Run.
+      // Keep swarm order badges fresh if player tweaked Shrine mid-battle.
+      if (swarmConfig) {
+        this.swarmSummary = evaluateBattleSwarmConfig(swarmConfig);
+        this.swarmOrder = [...this.swarmSummary.handoffOrder];
+        if (this.activeFamiliarIds.length === 3) {
+          this.resonanceReady = this.swarmSummary.resonanceReady;
+        }
+      }
+      return;
+    }
+
+    if (this.phase === 'PLAYER_CAST') {
+      this.phaseTimer -= clampedDt;
+      if (this.phaseTimer <= 0 && this.projectiles.length === 0) {
+        if (this.checkVictoryCondition()) {
+          this.triggerVictory();
+        } else {
+          this.beginEnemyTurn();
+        }
+      }
+      return;
+    }
+
+    if (this.phase === 'ENEMY_TURN') {
+      this.phaseTimer -= clampedDt;
+      if (this.phaseTimer <= 0 && this.projectiles.length === 0) {
+        if (this.checkVictoryCondition()) {
+          this.triggerVictory();
+          return;
+        }
+        // Decrement protection ring turns at end of Enemy Turn
+        if (this.ringActive) {
+          this.ringTurns = Math.max(0, this.ringTurns - 1);
+          if (this.ringTurns <= 0) {
+            this.ringActive = false;
+            this.ringSafe = false;
+          }
+        }
+        this.round += 1;
+        this.beginSwarmPrep(swarmConfig);
+      }
+      return;
+    }
+
+    if (this.phase === 'VICTORY') {
+      this.phaseTimer -= clampedDt;
+      if (this.phaseTimer <= 0 && !this.victoryNotified) {
+        this.victoryNotified = true;
+        this.callbacks.onVictory(this.encounterKind);
+      }
+      return;
+    }
+
+    if (this.phase === 'REWIND') {
+      this.phaseTimer -= clampedDt;
+      if (this.phaseTimer <= 0 && !this.rewindNotified) {
+        this.rewindNotified = true;
+        this.callbacks.onRewind(this.encounterKind);
+        // Reset encounter cleanly so player can immediately try again
+        this.playerHp = this.playerMaxHp;
+        this.ringActive = false;
+        this.ringSafe = false;
+        this.ringTurns = 0;
+        this.round = 1;
+        this.setupEncounterTargets(this.encounterKind);
+        this.selectFirstHostileTarget();
+        this.rewindNotified = false;
+        this.phase = 'PLAYER_COMMAND';
+        this.lastFeedbackLine = this.rewindReason;
+      }
+    }
+  }
+
+  private updateTestRun(dt: number): void {
+    this.testRunTimer += dt;
+    const orderedActive = this.swarmOrder.filter((id) => this.activeFamiliarIds.includes(id));
+
+    if (this.testRunStage === 0 && this.testRunTimer >= 0.15) {
+      this.testRunStage = 1;
+      this.swarmStepIndex = 0;
+      if (orderedActive[0]) this.executeSingleFamiliarBeat(orderedActive[0], true);
+    } else if (this.testRunStage === 1 && this.testRunTimer >= 1.05) {
+      this.testRunStage = 2;
+      this.swarmStepIndex = 1;
+      if (orderedActive[1]) this.executeSingleFamiliarBeat(orderedActive[1], true);
+    } else if (this.testRunStage === 2 && this.testRunTimer >= 1.95) {
+      this.testRunStage = 3;
+      this.swarmStepIndex = 2;
+      if (orderedActive[2]) this.executeSingleFamiliarBeat(orderedActive[2], true);
+    } else if (this.testRunStage === 3 && this.testRunTimer >= 2.75) {
+      this.testRunStage = 4;
+      // Practice volley & Resonance check!
+      const realImp = this.targets.find((t) => !t.defeated && t.isReal && !t.isFragile);
+      if (this.swarmSummary.resonanceReady && realImp) {
+        this.resonanceReady = true;
+        realImp.hp = Math.max(0, realImp.hp - 50);
+        realImp.flashTimer = 0.3;
+        this.effects.spawnCritBurst(realImp.x, realImp.y, HERO_POS.x + 30, HERO_POS.y);
+        this.effects.spawnCallout(realImp.x, realImp.y - 46, '⚡ TEST SYNC -50!', PALETTE.feedbackCrit, 1.1);
+        this.testRunLog.push('Swarm Resonance synced!');
+        if (realImp.hp <= 0) {
+          realImp.defeated = true;
+          this.effects.spawnConfettiPoof(realImp.x, realImp.y, 18);
+        }
+      } else if (realImp) {
+        // Fire a harmless practice volley so player sees whether Ward / Ring blocks it
+        this.projectiles.push({
+          fromX: realImp.x - 24,
+          fromY: realImp.y,
+          toX: HERO_POS.x + 28,
+          toY: HERO_POS.y,
+          progress: 0,
+          duration: 0.38,
+          color: PALETTE.runeConstraints,
+          secondaryColor: PALETTE.runeGoal,
+          radius: 8,
+          arcHeight: 20,
+          isEnemy: true,
+          onArrive: () => {
+            if (this.wardBarrierActive || (this.ringActive && this.ringSafe)) {
+              this.effects.spawnCallout(HERO_POS.x, HERO_POS.y - 52, '🛡️ TEST VOLLEY BLOCKED!', PALETTE.runeVerificationGlow, 1.0);
+            } else {
+              this.effects.spawnCallout(HERO_POS.x, HERO_POS.y - 52, '⚠️ Unblocked! Tune Ward!', PALETTE.feedbackMiscast, 1.0);
+            }
+          },
+        });
+      }
+    } else if (this.testRunTimer >= 3.5) {
+      this.testRunActive = false;
+      this.swarmStepIndex = -1;
+      const summary = this.testRunLog.join(' • ') || 'Test Run complete!';
+      this.lastFeedbackLine = `Test Run: ${summary}`;
+      this.callbacks.onCaption('Archmage', this.lastFeedbackLine, this.swarmSummary.resonanceReady ? 'crit' : 'info');
+      if (this.checkVictoryCondition()) {
+        this.triggerVictory();
+      }
+    }
+  }
+
+  getHudState(): BattleHudState {
+    const spec = ENCOUNTER_SPECS[this.encounterKind];
+    return {
+      active: this.active,
+      encounterKind: this.encounterKind,
+      title: spec.title,
+      subtitle: spec.subtitle,
+      phase: this.phase,
+      round: this.round,
+      selectedSlot: this.selectedSlot,
+      targets: this.targets.map((t) => ({
+        id: t.id,
+        slot: t.slot,
+        name: t.name,
+        kind: t.kind,
+        hp: t.hp,
+        maxHp: t.maxHp,
+        defeated: t.defeated,
+        isFragile: t.isFragile,
+        intentLabel: t.intent?.label,
+        marked: t.markedByScout,
+        verified: t.verifiedByCritic,
+      })),
+      ringActive: this.ringActive,
+      ringSafe: this.ringSafe,
+      ringTurns: this.ringTurns,
+      swarmStepIndex: this.swarmStepIndex,
+      resonanceReady: this.resonanceReady,
+      canTestRun: spec.canTestRun,
+      testRunActive: this.testRunActive,
+      starterChips: this.buildDynamicStarterChips(),
+      lastFeedbackLine: this.lastFeedbackLine,
+      showDontTellHint: this.showDontTellHint,
+    };
+  }
+
+  /**
+   * Computes crisp, on-screen-accurate quick spell examples directly from currently alive targets.
+   * Never mentions defeated Mirages/Decoys or absent Crystal Lanterns.
+   */
+  private buildDynamicStarterChips(): string[] {
+    const alive = this.targets.filter((t) => !t.defeated);
+    const realHostiles = alive.filter((t) => t.isReal && !t.isFragile);
+    const mirages = alive.filter((t) => !t.hasShadow);
+    const lantern = alive.find((t) => t.isFragile && t.kind === 'lantern');
+    const primaryReal =
+      realHostiles.find((t) => t.slot === this.selectedSlot) ?? realHostiles[0];
+    const primaryMirage = mirages[0];
+
+    if (this.encounterKind === 'z1_tutorial') {
+      if (primaryReal && primaryMirage) {
+        return [
+          `Frost bolt the ${primaryReal.slot} ${primaryReal.name}`,
+          `Check shadow on ${primaryMirage.slot} ${primaryMirage.name}`,
+          `Fire bolt ${primaryReal.slot} ${primaryReal.name}, verify shadow`,
+        ];
+      }
+      if (primaryReal) {
+        return [
+          `Frost bolt the ${primaryReal.slot} ${primaryReal.name}`,
+          `Fire bolt ${primaryReal.slot} ${primaryReal.name} with clear aim`,
+          `Strike the shadowed ${primaryReal.slot} ${primaryReal.name}`,
+        ];
+      }
+    }
+
+    if (this.encounterKind === 'z2_dojo_scout') {
+      if (primaryReal && primaryMirage) {
+        return [
+          `Spark bolt the ${primaryReal.slot} ${primaryReal.name} core`,
+          `Scout, mark the ${primaryReal.slot} ${primaryReal.name} shadow`,
+          `Check shadow on ${primaryMirage.slot} ${primaryMirage.name}`,
+        ];
+      }
+      if (primaryReal) {
+        return [
+          `Spark bolt the ${primaryReal.slot} ${primaryReal.name} core`,
+          `Strike the ${primaryReal.slot} ${primaryReal.name} weak spot`,
+          `Frost bolt the shadowed ${primaryReal.slot} ${primaryReal.name}`,
+        ];
+      }
+    }
+
+    if (this.encounterKind === 'z2_dojo_ward') {
+      const name = primaryReal ? `${primaryReal.slot} ${primaryReal.name}` : 'front Bubble Launcher';
+      return [
+        'Safe protection ring that moves with me',
+        `Blast ${name}, only hit turret`,
+        `Shield bubbles and strike ${name}`,
+      ];
+    }
+
+    if (this.encounterKind === 'z2_dojo_critic') {
+      if (primaryReal && primaryMirage) {
+        return [
+          `Verify shadow on ${primaryMirage.slot} ${primaryMirage.name}`,
+          `Check shadows, frost bolt ${primaryReal.slot} ${primaryReal.name}`,
+          `Fact-check ${primaryMirage.slot} ${primaryMirage.name}, banish ${primaryReal.slot} ${primaryReal.name}`,
+        ];
+      }
+      if (primaryReal) {
+        return [
+          `Frost bolt the shadowed ${primaryReal.slot} ${primaryReal.name}`,
+          `Strike the verified ${primaryReal.slot} ${primaryReal.name}`,
+          'Safe protection ring that moves with me',
+        ];
+      }
+    }
+
+    if (this.encounterKind === 'z3_ring_trial') {
+      const targetLabel = primaryReal
+        ? `${primaryReal.slot} ${primaryReal.name}`
+        : 'top Volley Imp A';
+      return [
+        'Safe protection ring that moves with me',
+        "Shield ring that follows me, doesn't hurt me",
+        `Frost bolt ${targetLabel} with safe ring`,
+      ];
+    }
+
+    if (this.encounterKind === 'z3_swarm_trial') {
+      const realLabel = primaryReal ? `${primaryReal.slot} ${primaryReal.name}` : 'top Real Imp';
+      if (lantern && primaryMirage) {
+        return [
+          `Strike only ${realLabel}, avoid ${lantern.name}`,
+          `Verify shadow on ${primaryMirage.slot} ${primaryMirage.name}, spare lantern`,
+          `Safe ring that moves with me, avoid ${lantern.name}`,
+        ];
+      }
+      if (lantern) {
+        return [
+          `Strike only ${realLabel}, avoid ${lantern.name}`,
+          `Frost bolt ${realLabel} without hitting ${lantern.name}`,
+          `Safe ring that moves with me, avoid ${lantern.name}`,
+        ];
+      }
+      return [
+        `Frost bolt the ${realLabel}`,
+        `Strike the shadowed ${realLabel}`,
+        'Safe protection ring that moves with me',
+      ];
+    }
+
+    if (this.encounterKind === 'z4_hydra_boss') {
+      const weak = this.hydraWeakness;
+      if (primaryReal && mirages.length === 0) {
+        // All Mirage heads already popped — name the exact visible Hydra head cleanly!
+        return [
+          `${weak} bolt the ${primaryReal.slot} ${primaryReal.name}`,
+          `Strike verified ${primaryReal.slot} ${primaryReal.name} with ${weak}`,
+          'Safe protection ring that moves with me',
+        ];
+      }
+      if (primaryReal && (primaryReal.markedByScout || primaryReal.verifiedByCritic)) {
+        return [
+          `${weak} bolt ${primaryReal.slot} ${primaryReal.name}, avoid mirages`,
+          `Verify shadow on ${primaryReal.slot} ${primaryReal.name}, skip mirages`,
+          'Safe protection ring that moves with me',
+        ];
+      }
+      return [
+        'Verify shadow and strike the real Hydra head',
+        'Check which Hydra head casts a shadow',
+        'Safe protection ring that moves with me',
+      ];
+    }
+
+    return ENCOUNTER_SPECS[this.encounterKind].starterChips;
+  }
+
+  // =========================================================================
+  // 1280x720 FF / HoMM SPATIAL ARENA RENDERER
+  // =========================================================================
+  render(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    timeSec: number,
+    avatarStyle?: any
+  ): void {
+    if (!this.active) return;
+    if (avatarStyle) this.applyAvatarStyle(avatarStyle);
+
+    const cam = this.effects.getCameraOffset();
+    const spec = ENCOUNTER_SPECS[this.encounterKind];
+
+    ctx.save();
+    ctx.scale(width / 1280, height / 720);
+    ctx.translate(cam.x, cam.y);
+
+    // 1. Themed Arena Backdrop & Perspective Grid Floor
+    this.renderThemedBackdrop(ctx, spec.theme, timeSec);
+
+    // 2. Lane Floor Markers (Hero Pedestal + Target Anchors)
+    this.renderSpatialPedestals(ctx, timeSec);
+
+    // 3. Telegraphed Enemy Attack Trajectories across Center Lane
+    if (this.phase === 'PLAYER_COMMAND' || this.phase === 'ENEMY_TURN') {
+      this.renderEnemyTelegraphs(ctx, timeSec);
+    }
+
+    // 4. Swarm Golden Resonance Triangle (when ready!)
+    if (this.resonanceReady && this.activeFamiliarIds.length === 3) {
+      this.renderResonanceTriangle(ctx, timeSec);
+    }
+
+    // 5. Left Column: Hero Wizard + Protection Ring + 3 Fixed Familiars
+    this.renderLeftColumn(ctx, timeSec);
+
+    // 6. Right Column (+ Center Fragile Crystal Lantern): Targets
+    this.renderTargets(ctx, timeSec);
+
+    // 7. Center Lane: Animated Spell & Enemy Projectiles
+    this.renderProjectiles(ctx, timeSec);
+
+    // 8. Effects Layer (Beams, Ripples, Particles, Callouts, Arcade Splashes)
+    this.effects.render(ctx);
+
+    // 9. Atmospheric Motes
+    this.renderAmbientMotes(ctx, spec.theme, timeSec);
+
+    // 10. Upper-Center Swarm Resonance Ready Ribbon (never overlaps Hero/Scout!)
+    if (this.resonanceReady && this.phase === 'PLAYER_COMMAND') {
+      this.renderResonanceRibbon(ctx, timeSec);
+    }
+
+    // 11. Phase / Intro / Victory Banner
+    if (this.bannerTimer > 0 && this.bannerText) {
+      this.renderCenterBanner(ctx);
+    }
+
+    ctx.restore();
+  }
+
+  private renderThemedBackdrop(
+    ctx: CanvasRenderingContext2D,
+    theme: EncounterSpec['theme'],
+    timeSec: number
+  ): void {
+    const bgImg = getBattleBgImage(theme);
+    if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
+      // Full-bleed HoMM / Zelda painted battle background
+      ctx.drawImage(bgImg, 0, 0, 1280, 720);
+
+      // Subtle top & bottom edge vignettes so HUD header, command bar, and sprites pop cleanly
+      const topVignette = ctx.createLinearGradient(0, 0, 0, 120);
+      topVignette.addColorStop(0, 'rgba(14, 12, 18, 0.56)');
+      topVignette.addColorStop(1, 'rgba(14, 12, 18, 0)');
+      ctx.fillStyle = topVignette;
+      ctx.fillRect(0, 0, 1280, 120);
+
+      const bottomVignette = ctx.createLinearGradient(0, 480, 0, 720);
+      bottomVignette.addColorStop(0, 'rgba(14, 12, 18, 0)');
+      bottomVignette.addColorStop(1, 'rgba(14, 12, 18, 0.62)');
+      ctx.fillStyle = bottomVignette;
+      ctx.fillRect(0, 480, 1280, 240);
+      return;
+    }
+
+    // Procedural fallback ONLY while painted background image is still loading
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, 210);
+    if (theme === 'meadow') {
+      skyGrad.addColorStop(0, '#4F8EC9');
+      skyGrad.addColorStop(1, '#BCE0F7');
+    } else if (theme === 'dojo') {
+      skyGrad.addColorStop(0, '#2F5E48');
+      skyGrad.addColorStop(1, '#8CC49B');
+    } else if (theme === 'ruins') {
+      skyGrad.addColorStop(0, '#141B38');
+      skyGrad.addColorStop(1, '#2D3A66');
+    } else {
+      skyGrad.addColorStop(0, '#2B1136');
+      skyGrad.addColorStop(0.65, '#6B214A');
+      skyGrad.addColorStop(1, '#B83B4B');
+    }
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, 1280, 210);
+
+    const floorGrad = ctx.createLinearGradient(0, 165, 0, 720);
+    if (theme === 'meadow') {
+      floorGrad.addColorStop(0, '#69A863');
+      floorGrad.addColorStop(1, '#82C47A');
+    } else if (theme === 'dojo') {
+      floorGrad.addColorStop(0, '#5E9E68');
+      floorGrad.addColorStop(1, '#CBB896');
+    } else if (theme === 'ruins') {
+      floorGrad.addColorStop(0, '#2A354D');
+      floorGrad.addColorStop(1, '#3D4B66');
+    } else {
+      floorGrad.addColorStop(0, '#36233B');
+      floorGrad.addColorStop(1, '#4C304E');
+    }
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(0, 165, 1280, 555);
+
+    if (theme === 'summit') {
+      const pulse = this.reducedMotion ? 1 : 0.94 + 0.06 * Math.sin(timeSec * 2.5);
+      const orb = ctx.createRadialGradient(640, 98, 8, 640, 98, 70 * pulse);
+      orb.addColorStop(0, 'rgba(255, 224, 130, 0.85)');
+      orb.addColorStop(1, 'rgba(184, 59, 75, 0)');
+      ctx.fillStyle = orb;
+      ctx.beginPath();
+      ctx.arc(640, 98, 70 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private renderSpatialPedestals(ctx: CanvasRenderingContext2D, timeSec: number): void {
+    // Sculpted Stone/Brass Tactical Medallion helper
+    const drawMedallion = (
+      cx: number,
+      cy: number,
+      rx: number,
+      ry: number,
+      rimColor: string,
+      fillColor: string,
+      selected: boolean
+    ) => {
+      // Dark-ink outer plinth bevel
+      ctx.fillStyle = fillColor;
+      ctx.strokeStyle = '#120B18';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 2, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Engraved brass/gold tactical rim
+      ctx.strokeStyle = rimColor;
+      ctx.lineWidth = selected ? 2.8 : 1.8;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx - 3, ry - 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Inner rune ring + 4 cardinal compass ticks
+      ctx.strokeStyle = selected ? 'rgba(248, 223, 155, 0.75)' : 'rgba(223, 213, 188, 0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx * 0.68, ry * 0.68, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let i = 0; i < 4; i++) {
+        const a = (Math.PI / 2) * i;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * rx * 0.72, cy + Math.sin(a) * ry * 0.72);
+        ctx.lineTo(cx + Math.cos(a) * rx * 0.92, cy + Math.sin(a) * ry * 0.92);
+        ctx.stroke();
+      }
+    };
+
+    ctx.save();
+    // Hero grounded stone/brass medallion
+    drawMedallion(
+      HERO_POS.x,
+      HERO_POS.y + 32,
+      58,
+      20,
+      'rgba(230, 185, 77, 0.85)',
+      'rgba(28, 22, 18, 0.44)',
+      false
+    );
+
+    // Familiar slot medallions
+    for (const id of this.activeFamiliarIds) {
+      const anchor = FAMILIAR_ANCHORS[id];
+      const isActing = this.familiarVisuals[id].activeHighlight > 0;
+      drawMedallion(
+        anchor.x,
+        anchor.y + 22,
+        31,
+        11.5,
+        isActing ? PALETTE.runeGoal : 'rgba(223, 213, 188, 0.58)',
+        isActing ? 'rgba(248, 223, 155, 0.34)' : 'rgba(22, 18, 15, 0.32)',
+        isActing
+      );
+    }
+
+    // Target slot medallions: sculpted stone/brass ONLY for real shadowed targets;
+    // faint dashed cyan hologram ring (zero solid shadow) for shadowless Mirages!
+    for (const t of this.targets) {
+      if (t.defeated) continue;
+      const isSelected = this.selectedSlot === t.slot;
+      const pulse = this.reducedMotion ? 1 : 1 + 0.04 * Math.sin(timeSec * 5);
+
+      if (t.hasShadow) {
+        drawMedallion(
+          t.x,
+          t.y + 34,
+          47 * pulse,
+          16 * pulse,
+          isSelected
+            ? PALETTE.runeGoal
+            : t.isFragile
+              ? PALETTE.runeVerification
+              : 'rgba(223, 213, 188, 0.62)',
+          isSelected
+            ? 'rgba(230, 168, 46, 0.3)'
+            : t.isFragile
+              ? 'rgba(46, 158, 107, 0.28)'
+              : 'rgba(22, 18, 16, 0.34)',
+          isSelected
+        );
+      } else {
+        // Shadowless Mirage: faint dashed cyan hologram ring, NO solid fill, NO drop shadow!
+        const shimmer = 0.42 + (this.reducedMotion ? 0 : 0.2 * Math.sin(timeSec * 7));
+        ctx.strokeStyle = isSelected
+          ? PALETTE.runeGoal
+          : `rgba(56, 189, 248, ${shimmer})`;
+        ctx.lineWidth = isSelected ? 2.6 : 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.ellipse(t.x, t.y + 34, 38 * pulse, 12 * pulse, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private renderEnemyTelegraphs(ctx: CanvasRenderingContext2D, timeSec: number): void {
+    ctx.save();
+    for (const t of this.targets) {
+      if (t.defeated || t.isFragile || !t.intent || t.intent.damage <= 0) continue;
+      const midX = (t.x + HERO_POS.x) / 2;
+      const midY = Math.min(t.y, HERO_POS.y) - 42;
+
+      ctx.strokeStyle =
+        t.kind === 'hydra_head' ? 'rgba(184, 59, 75, 0.52)' : 'rgba(200, 90, 124, 0.48)';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([10, 8]);
+      ctx.lineDashOffset = this.reducedMotion ? 0 : timeSec * 36;
+      ctx.beginPath();
+      ctx.moveTo(t.x - 36, t.y - 6);
+      ctx.quadraticCurveTo(midX, midY, HERO_POS.x + 48, HERO_POS.y - 6);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  private renderResonanceTriangle(ctx: CanvasRenderingContext2D, timeSec: number): void {
+    const s = FAMILIAR_ANCHORS.scout_sprite;
+    const w = FAMILIAR_ANCHORS.ward_golem;
+    const c = FAMILIAR_ANCHORS.critic_wisp;
+
+    ctx.save();
+    ctx.strokeStyle = PALETTE.runeGoal;
+    ctx.lineWidth = 3.5;
+    ctx.globalAlpha = 0.65 + (this.reducedMotion ? 0 : 0.25 * Math.sin(timeSec * 6));
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    ctx.lineTo(w.x, w.y);
+    ctx.lineTo(c.x, c.y);
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.strokeStyle = PALETTE.runeGoalGlow;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 6]);
+    for (const pt of [s, w, c]) {
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y);
+      ctx.lineTo(HERO_POS.x, HERO_POS.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  private renderLeftColumn(ctx: CanvasRenderingContext2D, timeSec: number): void {
+    // 1. Active Protection Ring around Hero
+    if (this.ringActive) {
+      const ringObj: ProtectionRing = {
+        x: HERO_POS.x,
+        y: HERO_POS.y + 4,
+        radius: 66,
+        element: this.playerElement,
+        followsPlayer: this.ringSafe,
+        safeForPlayer: this.ringSafe,
+        life: 3,
+        maxLife: 3,
+        singeCooldown: 0,
+        turnsRemaining: this.ringTurns,
+      };
+      drawProtectionRing(ctx, ringObj, timeSec, this.reducedMotion);
+
+      // Multi-layered rotating runic barrier with crystalline arc glints + glowing shield-turn pips
+      ctx.save();
+      if (this.ringSafe) {
+        const spin = this.reducedMotion ? 0 : timeSec * 1.1;
+        // Outer emerald-cyan runic ring
+        ctx.strokeStyle = PALETTE.runeVerification;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(HERO_POS.x, HERO_POS.y + 4, 75, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Rotating crystalline shimmer arcs
+        ctx.save();
+        ctx.translate(HERO_POS.x, HERO_POS.y + 4);
+        ctx.rotate(spin);
+        ctx.strokeStyle = '#A8E6C8';
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        for (let a = 0; a < 3; a++) {
+          const base = (Math.PI * 2 * a) / 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, 79, base, base + 0.65);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Glowing shield-turn pips (1..3) with dark ink rim + inner glint
+        for (let i = 0; i < 3; i++) {
+          const px = HERO_POS.x - 18 + i * 18;
+          const py = HERO_POS.y - 78;
+          const activePip = i < this.ringTurns;
+          if (activePip) {
+            const pipGlow = ctx.createRadialGradient(px, py, 1, px, py, 11);
+            pipGlow.addColorStop(0, 'rgba(168, 230, 200, 0.85)');
+            pipGlow.addColorStop(1, 'rgba(46, 158, 107, 0)');
+            ctx.fillStyle = pipGlow;
+            ctx.beginPath();
+            ctx.arc(px, py, 11, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = activePip ? PALETTE.runeVerification : 'rgba(28, 22, 18, 0.65)';
+          ctx.strokeStyle = '#120B18';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(px, py, 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          if (activePip) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(px - 1.8, py - 1.8, 1.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      } else {
+        // Jagged amber unsafe warning arcs
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 3.2;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(HERO_POS.x, HERO_POS.y + 4, 75, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
+
+    // 1b. Expanding Elemental Rune Casting Circle beneath Hero during cast wind-up/resolution
+    if (this.phase === 'PLAYER_CAST' || this.wizardCastPoseTimer > 0) {
+      const castFrac = Math.min(1, Math.max(0.25, this.wizardCastPoseTimer / 0.7));
+      const elColor =
+        this.playerElement === 'fire'
+          ? '#F97316'
+          : this.playerElement === 'thunder'
+            ? '#38BDF8'
+            : this.playerElement === 'water'
+              ? '#0EA5E9'
+              : '#D99B26';
+      ctx.save();
+      ctx.translate(HERO_POS.x, HERO_POS.y + 32);
+      ctx.scale(1, 0.36); // Perspective ground ellipse
+      ctx.globalAlpha = 0.72 * castFrac;
+      const r = 56 + (1 - castFrac) * 32;
+      if (!this.reducedMotion) ctx.rotate(timeSec * 2.8);
+      ctx.strokeStyle = elColor;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Inscribed 6-point arcane star + cardinal rune nodes
+      ctx.strokeStyle = PALETTE.runeGoalGlow;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i;
+        const px = Math.cos(a) * r * 0.85;
+        const py = Math.sin(a) * r * 0.85;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFFFF';
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * r, Math.sin(a) * r, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 2. Hero Wizard Sprite (enlarged 1.38x with smooth breathing bob + cast lunge/anticipation)
+    const hopOffset =
+      this.wizardHopTimer > 0 && !this.reducedMotion
+        ? -Math.sin((this.wizardHopTimer / 0.45) * Math.PI) * 24
+        : 0;
+    const heroBreathY = this.reducedMotion ? 0 : Math.sin(timeSec * 3.1) * 2.5;
+    const heroX = HERO_POS.x + (this.reducedMotion ? 0 : this.heroLungeOffset);
+    const heroY = HERO_POS.y + hopOffset + heroBreathY;
+
+    ctx.save();
+    ctx.translate(heroX, heroY);
+    ctx.scale(1.38, 1.38);
+    drawWizard(
+      ctx,
+      {
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        facingX: 1,
+        facingY: 0,
+        arcaneFocus: this.phase === 'PLAYER_COMMAND' || this.wizardCastPoseTimer > 0,
+        focusBudgetPct: 100,
+        activeRune: this.activeRune,
+        invulnTimer: this.wizardFlashTimer,
+        wandWobbleTimer: this.wizardWobbleTimer,
+        hopTimer: this.wizardHopTimer,
+        scarfTrail: [
+          { x: -16, y: 2 },
+          { x: -24, y: 7 },
+        ],
+        dizzyTimer: 0,
+      },
+      timeSec,
+      this.reducedMotion
+    );
+    ctx.restore();
+
+    // 2b. Diegetic Near-Hero Whisper Bubble (offset cleanly right of Scout • Spot!)
+    if (this.heroWhisperText && this.phase !== 'VICTORY') {
+      this.renderHeroWhisperBubble(
+        ctx,
+        HERO_POS.x + 58,
+        HERO_POS.y - 86 + (this.reducedMotion ? 0 : Math.sin(timeSec * 2.8) * 2),
+        this.heroWhisperText,
+        this.heroWhisperAccent
+      );
+    }
+
+    // 3. Fixed Familiar Slots with 1 / 2 / 3 Handoff Order Badges + Role Tags + Non-Overlapping Callouts
+    for (const id of this.activeFamiliarIds) {
+      const vis = this.familiarVisuals[id];
+      const orderNum = this.swarmOrder.indexOf(id) + 1;
+      const isHighlighted = vis.activeHighlight > 0;
+      const badgeColor =
+        id === 'scout_sprite'
+          ? PALETTE.runeContext
+          : id === 'ward_golem'
+            ? PALETTE.runeConstraints
+            : PALETTE.runeVerification;
+
+      ctx.save();
+      if (isHighlighted) {
+        ctx.fillStyle = 'rgba(248, 223, 155, 0.28)';
+        ctx.strokeStyle = PALETTE.runeGoal;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(vis.x, vis.y, 34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.translate(vis.x, vis.y);
+      ctx.scale(1.18, 1.18);
+      drawFamiliar(
+        ctx,
+        {
+          id: vis.id,
+          x: 0,
+          y: 0,
+          state: vis.state,
+          shieldAngle: vis.shieldAngle,
+          callout: undefined, // Rendered below with Hero-safe offset
+          phase: vis.phase,
+        },
+        timeSec,
+        this.reducedMotion,
+        this.spiritAnimal
+      );
+      ctx.restore();
+
+      // Handoff Order Badge (1 / 2 / 3)
+      if (orderNum > 0) {
+        const bx = vis.x - 26;
+        const by = vis.y - 22;
+        ctx.save();
+        ctx.fillStyle = badgeColor;
+        ctx.strokeStyle = PALETTE.void;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(bx, by, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '800 12px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(orderNum), bx, by + 0.5);
+        ctx.restore();
+      }
+
+      // Crisp Dark-Pill Role Tag under each Familiar (high contrast over painted backgrounds)
+      this.renderPillTag(ctx, vis.x, vis.y + 34, FAMILIAR_ROLE_TAGS[id], badgeColor);
+
+      // Non-overlapping speech bubble (offset away from Hero's face!)
+      if (vis.callout) {
+        const calloutX =
+          id === 'ward_golem' ? vis.x + 56 : id === 'critic_wisp' ? vis.x + 64 : vis.x + 12;
+        const calloutY =
+          id === 'ward_golem' ? vis.y - 40 : id === 'critic_wisp' ? vis.y - 2 : vis.y - 44;
+        const accent = vis.state === 'MISBEHAVING' ? PALETTE.feedbackMiscast : badgeColor;
+        this.renderPillTag(ctx, calloutX, calloutY, vis.callout, accent);
+      }
+    }
+  }
+
+  private renderTargets(ctx: CanvasRenderingContext2D, timeSec: number): void {
+    // Special Hydra Boss body + 3 connected necks on right edge for z4_hydra_boss
+    if (this.encounterKind === 'z4_hydra_boss') {
+      this.renderHydraBossFormation(ctx, timeSec);
+    }
+
+    for (const t of this.targets) {
+      if (t.defeated) continue;
+      const isSelected = this.selectedSlot === t.slot;
+      const recoilX = this.reducedMotion ? 0 : this.targetRecoil.get(t.id) ?? 0;
+      const idleBreathY = this.reducedMotion ? 0 : Math.sin(timeSec * 3.2 + t.y * 0.025) * 2.5;
+      const mirageHoverY =
+        !t.hasShadow ? -14 + (this.reducedMotion ? 0 : Math.sin(timeSec * 4.8 + t.y * 0.03) * 4) : 0;
+
+      // 1. Unmistakable Ground Shadow (Real) vs. Shadowless Hover (Mirage)
+      if (t.hasShadow) {
+        ctx.save();
+        // Soft outer penumbra
+        ctx.fillStyle = 'rgba(10, 14, 10, 0.42)';
+        ctx.beginPath();
+        ctx.ellipse(t.x, t.y + 35, 42, 14, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Bold dark grounded drop-shadow core
+        ctx.fillStyle = 'rgba(8, 10, 8, 0.82)';
+        ctx.beginPath();
+        ctx.ellipse(t.x, t.y + 34, 31, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else {
+        // Zero drop shadow — subtle cyan hologram shimmer lines rising from dashed floor ring
+        ctx.save();
+        const shimmerAlpha = 0.25 + (this.reducedMotion ? 0 : 0.16 * Math.sin(timeSec * 8));
+        ctx.strokeStyle = `rgba(56, 189, 248, ${shimmerAlpha})`;
+        ctx.lineWidth = 1.6;
+        for (const ox of [-16, 0, 16]) {
+          ctx.beginPath();
+          ctx.moveTo(t.x + ox, t.y + 32);
+          ctx.lineTo(t.x + ox * 0.85, t.y + 12 + mirageHoverY);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 2. Render Target Sprite (skip hydra_head sprite since articulated Hydra renderer drew it)
+      const spriteX = t.x + recoilX;
+      const spriteY = t.y + mirageHoverY + (t.kind === 'hydra_head' ? 0 : idleBreathY);
+      if (
+        t.kind === 'dummy' ||
+        (t.kind === 'decoy' && (this.encounterKind === 'z1_tutorial' || this.encounterKind === 'z2_dojo_scout'))
+      ) {
+        ctx.save();
+        ctx.translate(spriteX, spriteY);
+        ctx.scale(1.38, 1.38);
+        drawTrainingDummy(ctx, 0, 0, t.flashTimer, this.reducedMotion, !t.hasShadow);
+        ctx.restore();
+      } else if (t.kind === 'launcher') {
+        ctx.save();
+        ctx.translate(spriteX, spriteY);
+        ctx.scale(1.42, 1.42);
+        drawDojoLauncher(ctx, 0, 0, timeSec, this.reducedMotion);
+        ctx.restore();
+      } else if (t.kind === 'lantern') {
+        this.renderCrystalLantern(ctx, { ...t, x: spriteX }, timeSec);
+      } else if (t.kind === 'imp' || t.kind === 'decoy') {
+        ctx.save();
+        ctx.translate(spriteX, spriteY);
+        ctx.scale(1.4, 1.4);
+        drawImp(
+          ctx,
+          {
+            id: t.id,
+            x: 0,
+            y: 0,
+            r: 22,
+            isMirage: !t.hasShadow,
+            verified: Boolean(t.verifiedByCritic),
+            weakSpotMarked: Boolean(t.markedByScout),
+            hp: t.hp,
+            maxHp: t.maxHp,
+            hitFlash: t.flashTimer,
+            poofTimer: 0,
+            phase: t.y * 0.02,
+          },
+          timeSec,
+          this.reducedMotion
+        );
+        ctx.restore();
+      }
+
+      // 3. Scout Weak-Spot Bullseye Reticle
+      if (t.markedByScout) {
+        ctx.save();
+        ctx.translate(spriteX, spriteY);
+        if (!this.reducedMotion) ctx.rotate(timeSec * 2.4);
+        ctx.strokeStyle = PALETTE.runeContext;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 42, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // 4. Glowing Selected Target Reticle (animated golden diamond + corner brackets)
+      if (isSelected) {
+        this.renderTargetReticle(ctx, spriteX, spriteY, t.y + 34, timeSec);
+      }
+
+      // 5. Iconic Slay-the-Spire Next-Turn Intent Badge above foe
+      if (t.intent?.label) {
+        this.renderIntentBadge(ctx, spriteX, spriteY - 52, t.intent, Boolean(t.isFragile));
+      }
+
+      // 6. Critic Verified Badge
+      if (t.verifiedByCritic) {
+        this.renderPillTag(
+          ctx,
+          spriteX + 54,
+          spriteY - 26,
+          t.hasShadow ? '✓ REAL' : '✗ MIRAGE',
+          t.hasShadow ? PALETTE.runeVerification : PALETTE.feedbackMiscast
+        );
+      }
+
+      // 7. Clean HP Bar + Nameplate below foe
+      this.renderTargetHealthBar(ctx, t);
+    }
+  }
+
+  private renderHeroWhisperBubble(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    text: string,
+    accent: string
+  ): void {
+    ctx.save();
+    ctx.font = '800 13px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const w = Math.max(96, ctx.measureText(text).width + 26);
+    const h = 28;
+
+    // Warm dark-parchment indie speech bubble with crisp border
+    ctx.fillStyle = 'rgba(22, 17, 15, 0.92)';
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y - h / 2, w, h, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    // Small downward pointer tail aimed back toward the Hero's head
+    ctx.beginPath();
+    ctx.moveTo(x - 38, y + h / 2 - 1);
+    ctx.lineTo(x - 48, y + h / 2 + 8);
+    ctx.lineTo(x - 26, y + h / 2 - 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.fillText(text, x, y + 0.5);
+    ctx.restore();
+  }
+
+  /**
+   * Epic Indie-RPG Articulated Hallucination Hydra Boss:
+   * Coiled armored serpentine body on the stone terrace, 3 multi-segment cubic Bézier
+   * scaled necks with sinusoidal sway, and 3 distinct sculpted dragon heads
+   * (Crown Viper, Visor Drake, Collar Serpent).
+   */
+  private renderHydraBossFormation(ctx: CanvasRenderingContext2D, timeSec: number): void {
+    const bodyX = 1168;
+    const bodyY = 342;
+    const breath = this.reducedMotion ? 1 : 1 + 0.032 * Math.sin(timeSec * 2.4);
+    const hitWhite = this.hydraHitFlash > 0;
+
+    ctx.save();
+
+    // Tamed sleeping Spirit-Wyrm celebration form
+    if (this.hydraTamed) {
+      const floatY = this.reducedMotion ? 0 : Math.sin(timeSec * 2.8) * 5;
+      ctx.translate(1050, 325 + floatY);
+      ctx.fillStyle = 'rgba(46, 158, 107, 0.24)';
+      ctx.strokeStyle = PALETTE.runeVerification;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 26, 78, 24, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#6D3D8C';
+      ctx.strokeStyle = '#140E1A';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 58, 28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      this.renderPillTag(ctx, 0, -44, '✦ SPIRIT WYRM TAMED!', PALETTE.runeVerification);
+      ctx.restore();
+      return;
+    }
+
+    // 1. Grounded Dark Shadow & Crimson-Violet Arcane Vortex under Coiled Body
+    ctx.fillStyle = 'rgba(10, 8, 14, 0.72)';
+    ctx.beginPath();
+    ctx.ellipse(bodyX - 18, bodyY + 66, 98, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const vortexGrad = ctx.createRadialGradient(bodyX - 16, bodyY + 52, 12, bodyX - 16, bodyY + 52, 112);
+    vortexGrad.addColorStop(0, 'rgba(184, 59, 75, 0.36)');
+    vortexGrad.addColorStop(0.65, 'rgba(142, 68, 134, 0.2)');
+    vortexGrad.addColorStop(1, 'rgba(142, 68, 134, 0)');
+    ctx.fillStyle = vortexGrad;
+    ctx.beginPath();
+    ctx.ellipse(bodyX - 16, bodyY + 52, 112, 34, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Sweeping Coiled Serpentine Tail with articulated whipping tip
+    const tailFlick = this.reducedMotion ? 0 : Math.sin(timeSec * 3.1) * 9;
+    ctx.save();
+    ctx.strokeStyle = '#120B18';
+    ctx.lineWidth = 28;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bodyX + 12, bodyY + 46);
+    ctx.bezierCurveTo(
+      bodyX + 75,
+      bodyY + 86,
+      bodyX - 88,
+      bodyY + 95 + tailFlick * 0.4,
+      bodyX - 82,
+      bodyY + 46 + tailFlick
+    );
+    ctx.stroke();
+
+    const tailGrad = ctx.createLinearGradient(bodyX + 40, bodyY + 50, bodyX - 82, bodyY + 50);
+    tailGrad.addColorStop(0, hitWhite ? '#FFFFFF' : '#2E1447');
+    tailGrad.addColorStop(0.55, hitWhite ? '#FFFFFF' : '#512475');
+    tailGrad.addColorStop(1, hitWhite ? '#FFFFFF' : '#7A3E99');
+    ctx.strokeStyle = tailGrad;
+    ctx.lineWidth = 20;
+    ctx.stroke();
+
+    // Articulated spade tail-tip blade
+    ctx.fillStyle = hitWhite ? '#FFFFFF' : PALETTE.runeGoal;
+    ctx.strokeStyle = '#120B18';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(bodyX - 80, bodyY + 46 + tailFlick);
+    ctx.lineTo(bodyX - 100, bodyY + 34 + tailFlick);
+    ctx.lineTo(bodyX - 94, bodyY + 50 + tailFlick);
+    ctx.lineTo(bodyX - 102, bodyY + 60 + tailFlick);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Muscular Armored Dragon-Hydra Torso (multi-stop iridescent gradient + breathing expansion)
+    ctx.save();
+    ctx.translate(bodyX, bodyY);
+    ctx.scale(breath, 2 - breath);
+
+    const torsoGrad = ctx.createLinearGradient(-64, -56, 62, 64);
+    torsoGrad.addColorStop(0, hitWhite ? '#FFFFFF' : '#5E2B85');
+    torsoGrad.addColorStop(0.45, hitWhite ? '#FFFFFF' : '#3B1957');
+    torsoGrad.addColorStop(1, hitWhite ? '#FFFFFF' : '#1E0D2E');
+
+    ctx.fillStyle = torsoGrad;
+    ctx.strokeStyle = '#120B18';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(-64, 34);
+    ctx.quadraticCurveTo(-74, -16, -34, -54);
+    ctx.lineTo(14, -64);
+    ctx.quadraticCurveTo(66, -36, 64, 24);
+    ctx.quadraticCurveTo(38, 68, -18, 66);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Warm rim highlight on upper-left shoulder
+    if (!hitWhite) {
+      ctx.strokeStyle = 'rgba(248, 223, 155, 0.52)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-58, 18);
+      ctx.quadraticCurveTo(-62, -18, -28, -48);
+      ctx.stroke();
+
+      // Layered crimson/plum armored belly scutes with specular rim
+      for (let row = 0; row < 4; row++) {
+        const py = -18 + row * 18;
+        const pw = 37 - Math.abs(row - 1.5) * 6;
+        const scuteGrad = ctx.createLinearGradient(-pw, py, pw, py + 14);
+        scuteGrad.addColorStop(0, row % 2 === 0 ? '#A83862' : '#BE4668');
+        scuteGrad.addColorStop(1, '#5C1B3D');
+        ctx.fillStyle = scuteGrad;
+        ctx.strokeStyle = '#1A0D20';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-pw, py);
+        ctx.quadraticCurveTo(-4, py + 11, pw * 0.72, py);
+        ctx.lineTo(pw * 0.56, py + 12);
+        ctx.quadraticCurveTo(-4, py + 21, -pw * 0.85, py + 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Radiating glowing arcane veins pulsing from the crystal heart core
+      const veinAlpha = 0.45 + (this.reducedMotion ? 0.15 : 0.35 * Math.sin(timeSec * 4.5));
+      ctx.strokeStyle = `rgba(248, 223, 155, ${veinAlpha})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-10, 4);
+      ctx.lineTo(-34, -22);
+      ctx.moveTo(-10, 4);
+      ctx.lineTo(-42, 6);
+      ctx.moveTo(-10, 4);
+      ctx.lineTo(-30, 32);
+      ctx.moveTo(-10, 4);
+      ctx.lineTo(24, -18);
+      ctx.moveTo(-10, 4);
+      ctx.lineTo(22, 26);
+      ctx.stroke();
+
+      // Jagged dorsal fin ridge with metallic-gold tips
+      for (let s = 0; s < 4; s++) {
+        const sy = -48 + s * 24;
+        const finGrad = ctx.createLinearGradient(42, sy, 68, sy - 10);
+        finGrad.addColorStop(0, '#8E4486');
+        finGrad.addColorStop(1, '#F6D365');
+        ctx.fillStyle = finGrad;
+        ctx.strokeStyle = '#120B18';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(42, sy);
+        ctx.lineTo(68, sy - 11);
+        ctx.lineTo(54, sy + 15);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Pulsing Molten-Gold Crystal Heart Core on chest
+      const corePulse = this.reducedMotion ? 1 : 0.88 + 0.18 * Math.sin(timeSec * 4.5);
+      const coreGrad = ctx.createRadialGradient(-10, 4, 2, -10, 4, 32 * corePulse);
+      coreGrad.addColorStop(0, '#FFFFFF');
+      coreGrad.addColorStop(0.35, '#FFF2B8');
+      coreGrad.addColorStop(0.65, '#E6A82E');
+      coreGrad.addColorStop(1, 'rgba(184, 59, 75, 0)');
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(-10, 4, 32 * corePulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#FFF2B8';
+      ctx.strokeStyle = '#120B18';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-10, -13);
+      ctx.lineTo(3, 4);
+      ctx.lineTo(-10, 21);
+      ctx.lineTo(-23, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 4. Render 3 Sinuous Tapered Articulated Necks & Sculpted Dragon Heads
+    const shoulderOffsets = [
+      { dx: -30, dy: -36 },
+      { dx: -44, dy: -6 },
+      { dx: -32, dy: 28 },
+    ];
+
+    this.targets.forEach((t, idx) => {
+      if (t.defeated) return;
+      const isReal = t.isReal;
+      const recoilX = this.reducedMotion ? 0 : this.targetRecoil.get(t.id) ?? 0;
+      const swayX = this.reducedMotion ? 0 : Math.cos(timeSec * 2.1 + idx * 1.9) * 8;
+      const swayY = this.reducedMotion ? 0 : Math.sin(timeSec * 2.5 + idx * 1.9) * 7;
+      const hoverY = !isReal ? -14 : 0;
+
+      const hx = t.x + recoilX + swayX;
+      const hy = t.y + hoverY + swayY;
+
+      const startX = bodyX + shoulderOffsets[idx].dx;
+      const startY = bodyY + shoulderOffsets[idx].dy;
+      const cp1X = startX - 78;
+      const cp1Y = startY + (idx === 0 ? -42 : idx === 2 ? 42 : -18) + swayY * 0.6;
+      const cp2X = hx + 76;
+      const cp2Y = hy + (idx === 0 ? -24 : idx === 2 ? 26 : 14) - swayY * 0.6;
+
+      ctx.save();
+      if (!isReal) {
+        ctx.globalAlpha = 0.6 + (this.reducedMotion ? 0 : 0.12 * Math.sin(timeSec * 7 + idx * 2));
+      }
+
+      // 16-segment tapered overlapping scaled neck along cubic Bézier
+      const segCount = 16;
+      for (let s = 0; s <= segCount; s++) {
+        const u = s / segCount;
+        const inv = 1 - u;
+        const px =
+          inv * inv * inv * startX +
+          3 * inv * inv * u * cp1X +
+          3 * inv * u * u * cp2X +
+          u * u * u * (hx + 16);
+        const py =
+          inv * inv * inv * startY +
+          3 * inv * inv * u * cp1Y +
+          3 * inv * u * u * cp2Y +
+          u * u * u * (hy + 4);
+        const radius = 17.5 - u * 6.0;
+
+        // Dorsal fin spike every 3rd segment
+        if (s > 1 && s < segCount && s % 3 === 0) {
+          ctx.fillStyle = isReal ? '#E6A82E' : '#38BDF8';
+          ctx.strokeStyle = isReal ? '#120B18' : '#7DD3FC';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(px - 4, py - radius + 2);
+          ctx.lineTo(px + 3, py - radius - 10);
+          ctx.lineTo(px + 7, py - radius + 3);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // 2-tone shaded overlapping scale plate disc
+        const segGrad = ctx.createRadialGradient(
+          px - radius * 0.25,
+          py - radius * 0.3,
+          1,
+          px,
+          py,
+          radius * 1.1
+        );
+        if (t.flashTimer > 0) {
+          segGrad.addColorStop(0, '#FFFFFF');
+          segGrad.addColorStop(1, '#FFFFFF');
+        } else if (isReal) {
+          segGrad.addColorStop(0, s % 2 === 0 ? '#743D9E' : '#854AB0');
+          segGrad.addColorStop(1, s % 2 === 0 ? '#381954' : '#431F63');
+        } else {
+          segGrad.addColorStop(0, '#4B63C4');
+          segGrad.addColorStop(1, '#232F6E');
+        }
+        ctx.fillStyle = segGrad;
+        ctx.strokeStyle = isReal ? '#120B18' : '#7DD3FC';
+        ctx.lineWidth = isReal ? 2.4 : 1.8;
+        ctx.beginPath();
+        ctx.ellipse(px, py, radius * 1.06, radius * 0.92, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Ventral belly scale ridge + subtle arcane vein glint
+        if (t.flashTimer <= 0) {
+          ctx.fillStyle = isReal ? '#A84E8A' : 'rgba(125, 211, 252, 0.45)';
+          ctx.beginPath();
+          ctx.ellipse(px - 2, py + radius * 0.46, radius * 0.56, radius * 0.26, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (isReal && s % 4 === 2) {
+            ctx.fillStyle = 'rgba(248, 223, 155, 0.72)';
+            ctx.beginPath();
+            ctx.arc(px, py - radius * 0.08, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // Draw distinct sculpted dragon head
+      this.renderSculptedHydraHead(ctx, idx, hx, hy, isReal, t.flashTimer > 0, timeSec);
+
+      // Holographic scanlines sweeping over Mirage heads
+      if (!isReal) {
+        const scroll = this.reducedMotion ? 0 : (timeSec * 28) % 6;
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.35)';
+        for (let sy = hy - 32 + scroll; sy < hy + 28; sy += 6) {
+          ctx.fillRect(hx - 36, sy, 72, 1.8);
+        }
+      }
+
+      ctx.restore();
+    });
+
+    ctx.restore();
+  }
+
+  private renderSculptedHydraHead(
+    ctx: CanvasRenderingContext2D,
+    headIdx: number,
+    hx: number,
+    hy: number,
+    isReal: boolean,
+    isFlashing: boolean,
+    timeSec: number
+  ): void {
+    const jawOpen =
+      (this.phase === 'ENEMY_TURN' && isReal ? 8 : 2) +
+      (this.reducedMotion ? 0 : Math.max(0, Math.sin(timeSec * 3.4 + headIdx * 2.1)) * 4.5);
+
+    ctx.save();
+    ctx.translate(hx, hy);
+
+    // Subtle fiery/arcane breath aura inside maw during breath telegraph
+    if (isReal && this.phase === 'ENEMY_TURN') {
+      const mawGrad = ctx.createRadialGradient(-28, 6, 3, -28, 6, 34);
+      mawGrad.addColorStop(0, 'rgba(255, 240, 150, 0.9)');
+      mawGrad.addColorStop(0.5, 'rgba(220, 60, 75, 0.5)');
+      mawGrad.addColorStop(1, 'rgba(220, 60, 75, 0)');
+      ctx.fillStyle = mawGrad;
+      ctx.beginPath();
+      ctx.arc(-28, 6, 34, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const baseFill = isFlashing
+      ? '#FFFFFF'
+      : isReal
+        ? headIdx === 0
+          ? '#522275'
+          : headIdx === 1
+            ? '#4A246D'
+            : '#3D276B'
+        : '#2E3A87';
+    const outline = isReal ? '#120B18' : '#7DD3FC';
+
+    // Back-swept sculpted obsidian horns
+    ctx.fillStyle = isReal ? '#24182E' : '#1E3A8A';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(8, -14);
+    ctx.quadraticCurveTo(26, -34, 38, -26);
+    ctx.quadraticCurveTo(28, -14, 18, -6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Articulated lower jaw (snarling left toward Hero)
+    ctx.save();
+    ctx.translate(4, 8);
+    ctx.rotate(-jawOpen * 0.035);
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : isReal ? '#6E327C' : '#3B4DA3';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-30, 3);
+    ctx.lineTo(-10, 12);
+    ctx.lineTo(14, 8);
+    ctx.lineTo(10, -2);
+    ctx.lineTo(-26, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Lower fangs
+    ctx.fillStyle = '#FAF3E0';
+    ctx.beginPath();
+    ctx.moveTo(-24, -1);
+    ctx.lineTo(-21, -7);
+    ctx.lineTo(-18, -1);
+    ctx.moveTo(-14, -1);
+    ctx.lineTo(-11, -6);
+    ctx.lineTo(-8, -1);
+    ctx.fill();
+    ctx.restore();
+
+    // Sculpted upper dragon skull & snout (facing left)
+    ctx.fillStyle = baseFill;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2.8;
+    if (!isReal) ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(-36, 2); // Snout tip
+    ctx.lineTo(-28, -11); // Nostril ridge
+    ctx.lineTo(-10, -22); // Brow crest
+    ctx.lineTo(14, -20); // Crown back
+    ctx.lineTo(26, -4); // Cheek plate
+    ctx.lineTo(18, 10); // Jaw hinge
+    ctx.lineTo(-26, 7); // Upper gumline
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Warm rim highlight on brow ridge for Real head
+    if (isReal && !isFlashing) {
+      ctx.strokeStyle = 'rgba(248, 223, 155, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-28, -9);
+      ctx.lineTo(-10, -19);
+      ctx.lineTo(10, -17);
+      ctx.stroke();
+    }
+
+    // Upper fangs + nostril puff
+    ctx.fillStyle = '#FAF3E0';
+    ctx.beginPath();
+    ctx.moveTo(-31, 4);
+    ctx.lineTo(-28, 12);
+    ctx.lineTo(-24, 5);
+    ctx.moveTo(-18, 6);
+    ctx.lineTo(-15, 11);
+    ctx.lineTo(-12, 6);
+    ctx.fill();
+
+    // Multi-layered glowing fierce slit eye + specular glint
+    const eyeGlow = ctx.createRadialGradient(-10, -7, 1, -10, -7, 13);
+    eyeGlow.addColorStop(0, isReal ? 'rgba(255, 65, 95, 0.7)' : 'rgba(125, 211, 252, 0.7)');
+    eyeGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = eyeGlow;
+    ctx.beginPath();
+    ctx.arc(-10, -7, 13, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = isReal ? '#FF3B5C' : '#A5D8F3';
+    ctx.beginPath();
+    ctx.moveTo(-19, -7);
+    ctx.lineTo(-4, -13);
+    ctx.lineTo(-7, -3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#FFF5C0';
+    ctx.beginPath();
+    ctx.ellipse(-9.5, -7.2, 2.6, 3.8, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    // Vertical dragon slit pupil
+    ctx.fillStyle = '#120B18';
+    ctx.fillRect(-10.2, -10, 1.4, 5.6);
+
+    // Animated nostril ember wisps on the Real head
+    if (isReal && !this.reducedMotion) {
+      const wispPhase = (timeSec * 1.9 + headIdx) % 1;
+      const wx = -30 - wispPhase * 12;
+      const wy = -6 - wispPhase * 14;
+      ctx.globalAlpha = (1 - wispPhase) * 0.85;
+      ctx.fillStyle = '#F6D365';
+      ctx.beginPath();
+      ctx.arc(wx, wy, 2.8 * (1 - wispPhase * 0.4), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // Distinct Head Insignia:
+    if (headIdx === 0) {
+      // TOP: Crown Viper — jagged golden astral crown
+      ctx.fillStyle = PALETTE.runeGoal;
+      ctx.strokeStyle = '#120B18';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-12, -21);
+      ctx.lineTo(-15, -38);
+      ctx.lineTo(-5, -27);
+      ctx.lineTo(2, -41);
+      ctx.lineTo(9, -27);
+      ctx.lineTo(18, -35);
+      ctx.lineTo(13, -20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (headIdx === 1) {
+      // MIDDLE: Visor Drake — luminous cyan-gold rune visor + cheek fins
+      ctx.fillStyle = 'rgba(46, 139, 192, 0.35)';
+      ctx.strokeStyle = PALETTE.runeContextGlow;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(-22, -14, 24, 11, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Flaring cheek fin
+      ctx.fillStyle = PALETTE.runeContext;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(14, -2);
+      ctx.lineTo(34, -8);
+      ctx.lineTo(28, 8);
+      ctx.lineTo(14, 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // BOTTOM: Collar Serpent — spiked berry-gold collar fins + flickering forked tongue
+      ctx.fillStyle = PALETTE.runeConstraints;
+      ctx.strokeStyle = '#120B18';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(6, -14);
+      ctx.lineTo(26, -24);
+      ctx.lineTo(22, -8);
+      ctx.lineTo(32, 4);
+      ctx.lineTo(18, 12);
+      ctx.lineTo(22, 24);
+      ctx.lineTo(2, 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Flickering forked tongue
+      if (this.reducedMotion || Math.sin(timeSec * 6.5) > -0.25) {
+        const flick = this.reducedMotion ? 0 : Math.sin(timeSec * 24) * 2.5;
+        ctx.strokeStyle = '#FF4D79';
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-30, 5);
+        ctx.lineTo(-46, 7 + flick);
+        ctx.lineTo(-53, 3 + flick);
+        ctx.moveTo(-46, 7 + flick);
+        ctx.lineTo(-53, 12 + flick);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private renderCrystalLantern(
+    ctx: CanvasRenderingContext2D,
+    t: BattleTarget,
+    timeSec: number
+  ): void {
+    const bob = this.reducedMotion ? 0 : Math.sin(timeSec * 3.0) * 3.5;
+    const hitWhite = t.flashTimer > 0;
+
+    ctx.save();
+    ctx.translate(t.x, t.y);
+
+    // 1. Ornate Carved Stone Pedestal Base (grounded on floor)
+    ctx.fillStyle = hitWhite ? '#FFFFFF' : '#7D7260';
+    ctx.strokeStyle = '#120B18';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-24, 34);
+    ctx.lineTo(-20, 20);
+    ctx.lineTo(20, 20);
+    ctx.lineTo(24, 34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Stone pedestal top bevel highlight
+    if (!hitWhite) {
+      ctx.fillStyle = '#B8AA92';
+      ctx.fillRect(-18, 21, 36, 4);
+    }
+
+    // Floating ornate brass-and-emerald lantern body above pedestal
+    ctx.translate(0, bob - 2);
+
+    // 2. Radiant Sanctuary Aura
+    const pulse = this.reducedMotion ? 1 : 0.92 + 0.1 * Math.sin(timeSec * 4.2);
+    const grad = ctx.createRadialGradient(0, -2, 4, 0, -2, 58 * pulse);
+    grad.addColorStop(0, 'rgba(255, 245, 196, 0.72)');
+    grad.addColorStop(0.5, 'rgba(46, 158, 107, 0.3)');
+    grad.addColorStop(1, 'rgba(46, 158, 107, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, -2, 58 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. Multi-Faceted Emerald-Gold Crystal Core
+    const crystalGrad = ctx.createLinearGradient(-14, -22, 14, 18);
+    crystalGrad.addColorStop(0, hitWhite ? '#FFFFFF' : '#D9F99D');
+    crystalGrad.addColorStop(0.45, hitWhite ? '#FFFFFF' : '#34D399');
+    crystalGrad.addColorStop(1, hitWhite ? '#FFFFFF' : '#059669');
+    ctx.fillStyle = crystalGrad;
+    ctx.strokeStyle = '#120B18';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -26);
+    ctx.lineTo(16, -6);
+    ctx.lineTo(12, 16);
+    ctx.lineTo(-12, 16);
+    ctx.lineTo(-16, -6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Internal cel-shaded facets & warm golden heart spark
+    if (!hitWhite) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+      ctx.beginPath();
+      ctx.moveTo(0, -24);
+      ctx.lineTo(-13, -6);
+      ctx.lineTo(0, 2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#FFF5C0';
+      ctx.beginPath();
+      ctx.arc(0, -3, 6.2 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 4. Sculpted Brass Cage Ribs, Domed Cap & Spire Finial
+    const brassGrad = ctx.createLinearGradient(-18, -36, 18, 18);
+    brassGrad.addColorStop(0, '#F6D365');
+    brassGrad.addColorStop(0.5, '#C88D2B');
+    brassGrad.addColorStop(1, '#7A4E16');
+    ctx.fillStyle = hitWhite ? '#FFFFFF' : brassGrad;
+    ctx.strokeStyle = '#120B18';
+    ctx.lineWidth = 2.2;
+
+    // Brass base collar
+    ctx.beginPath();
+    ctx.roundRect(-16, 13, 32, 7, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Domed brass roof + spire finial
+    ctx.beginPath();
+    ctx.moveTo(-18, -22);
+    ctx.quadraticCurveTo(0, -36, 18, -22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0, -40);
+    ctx.lineTo(4, -30);
+    ctx.lineTo(-4, -30);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Delicate vertical brass cage ribs framing the crystal
+    ctx.strokeStyle = '#E6B94D';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-12, -21);
+    ctx.lineTo(-10, 13);
+    ctx.moveTo(12, -21);
+    ctx.lineTo(10, 13);
+    ctx.stroke();
+
+    // 5. Rising Sanctuary Light Motes
+    if (!this.reducedMotion) {
+      for (let i = 0; i < 3; i++) {
+        const p = (timeSec * 0.65 + i * 0.33) % 1;
+        const mx = Math.sin(timeSec * 2.5 + i * 2.2) * 18;
+        const my = 12 - p * 48;
+        ctx.globalAlpha = (1 - p) * 0.85;
+        ctx.fillStyle = i % 2 === 0 ? '#FFF5C0' : '#A8E6C8';
+        ctx.beginPath();
+        ctx.arc(mx, my, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
+  }
+
+  private renderTargetReticle(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    pedestalY: number,
+    timeSec: number
+  ): void {
+    const pulse = this.reducedMotion ? 0 : Math.sin(timeSec * 6.5) * 3;
+    const r = 46 + pulse;
+    const corner = 12;
+
+    const corners: Array<[number, number, number, number]> = [
+      [-r, -r, 1, 1],
+      [r, -r, -1, 1],
+      [r, r, -1, -1],
+      [-r, r, 1, -1],
+    ];
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    // Dark ink outer stroke so gold corner brackets pop over any painted backdrop
+    ctx.strokeStyle = '#120B18';
+    ctx.lineWidth = 6;
+    for (const [cx, cy, dx, dy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(x + cx + dx * corner, y + cy);
+      ctx.lineTo(x + cx, y + cy);
+      ctx.lineTo(x + cx, y + cy + dy * corner);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = PALETTE.runeGoal;
+    ctx.lineWidth = 3;
+    for (const [cx, cy, dx, dy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(x + cx + dx * corner, y + cy);
+      ctx.lineTo(x + cx, y + cy);
+      ctx.lineTo(x + cx, y + cy + dy * corner);
+      ctx.stroke();
+    }
+
+    // Beveled golden target diamond on the pedestal front
+    const dy = pedestalY + 4;
+    const dSize = 8 + (this.reducedMotion ? 0 : Math.sin(timeSec * 8) * 1.2);
+    ctx.fillStyle = PALETTE.runeGoal;
+    ctx.strokeStyle = '#120B18';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(x, dy - dSize);
+    ctx.lineTo(x + dSize * 0.85, dy);
+    ctx.lineTo(x, dy + dSize);
+    ctx.lineTo(x - dSize * 0.85, dy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Specular diamond glint
+    ctx.fillStyle = '#FFF5C0';
+    ctx.beginPath();
+    ctx.moveTo(x, dy - dSize * 0.6);
+    ctx.lineTo(x + dSize * 0.35, dy - dSize * 0.1);
+    ctx.lineTo(x, dy + dSize * 0.1);
+    ctx.lineTo(x - dSize * 0.35, dy - dSize * 0.1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private renderIntentBadge(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    intent: EnemyIntent,
+    isFragile: boolean
+  ): void {
+    const accent = isFragile
+      ? PALETTE.runeVerification
+      : intent.damage > 0
+        ? PALETTE.bossCrimson
+        : PALETTE.runeContext;
+    this.renderPillTag(ctx, x, y, intent.label, accent);
+  }
+
+  private renderPillTag(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    text: string,
+    accent: string
+  ): void {
+    ctx.save();
+    ctx.font = '800 12px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const w = Math.max(54, ctx.measureText(text).width + 20);
+    const h = 23;
+
+    // Dark-ink outer rim + double-beveled obsidian-parchment body
+    ctx.fillStyle = 'rgba(20, 15, 14, 0.92)';
+    ctx.strokeStyle = '#120B18';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y - h / 2, w, h, 11.5);
+    ctx.stroke();
+    ctx.fill();
+
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Subtle top specular highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2 + 5, y - h / 2 + 2, w - 10, 4, 2);
+    ctx.fill();
+
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.fillText(text, x, y + 0.5);
+    ctx.restore();
+  }
+
+  private renderTargetHealthBar(ctx: CanvasRenderingContext2D, t: BattleTarget): void {
+    const barW = 96;
+    const barH = 11;
+    const bx = t.x - barW / 2;
+    const by = t.y + 49;
+    const pct = Math.max(0, Math.min(1, t.hp / Math.max(1, t.maxHp)));
+
+    ctx.save();
+    // Clean nameplate pill with crisp ink outline
+    const label = t.name;
+    ctx.font = '700 11.5px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const pillW = Math.max(barW + 8, ctx.measureText(label).width + 16);
+    ctx.fillStyle = 'rgba(18, 14, 12, 0.88)';
+    ctx.strokeStyle = 'rgba(223, 213, 188, 0.25)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(t.x - pillW / 2, by + 14, pillW, 18, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.fillText(label, t.x, by + 23.5);
+
+    // Beveled HP Bar outer dark-ink frame + brass trim
+    ctx.fillStyle = '#140F0D';
+    ctx.strokeStyle = '#120B18';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, barW, barH, 5);
+    ctx.stroke();
+    ctx.fill();
+
+    ctx.strokeStyle = PALETTE.parchmentBorder;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Gradient HP Fill + top specular gloss highlight
+    if (pct > 0) {
+      const fillW = Math.max(4, (barW - 3) * pct);
+      const hpGrad = ctx.createLinearGradient(bx, by, bx, by + barH);
+      if (t.isFragile) {
+        hpGrad.addColorStop(0, '#5EEAD4');
+        hpGrad.addColorStop(1, '#1E8E5A');
+      } else if (!t.hasShadow) {
+        hpGrad.addColorStop(0, '#7DD3FC');
+        hpGrad.addColorStop(1, '#2563EB');
+      } else {
+        hpGrad.addColorStop(0, '#F87171');
+        hpGrad.addColorStop(1, '#B91C1C');
+      }
+      ctx.fillStyle = hpGrad;
+      ctx.beginPath();
+      ctx.roundRect(bx + 1.5, by + 1.5, fillW, barH - 3, 3.5);
+      ctx.fill();
+
+      // Top gloss bar
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.fillRect(bx + 3, by + 2.2, Math.max(0, fillW - 3), 2.5);
+    }
+    ctx.restore();
+  }
+
+  private renderProjectiles(ctx: CanvasRenderingContext2D, timeSec: number): void {
+    ctx.save();
+    for (const p of this.projectiles) {
+      if (p.progress < 0) continue;
+      const t = Math.max(0, Math.min(1, p.progress));
+      const x = p.fromX + (p.toX - p.fromX) * t;
+      const y = p.fromY + (p.toY - p.fromY) * t - Math.sin(t * Math.PI) * p.arcHeight;
+
+      // Tapered glowing comet particle trail behind projectile
+      const trailSteps = this.reducedMotion ? 2 : 5;
+      for (let i = trailSteps; i >= 1; i--) {
+        const tt = Math.max(0, t - i * 0.042);
+        const tx = p.fromX + (p.toX - p.fromX) * tt;
+        const ty = p.fromY + (p.toY - p.fromY) * tt - Math.sin(tt * Math.PI) * p.arcHeight;
+        const frac = 1 - i / (trailSteps + 1);
+        ctx.globalAlpha = frac * 0.55;
+        ctx.fillStyle = i % 2 === 0 ? p.color : p.secondaryColor;
+        ctx.beginPath();
+        ctx.arc(tx, ty, p.radius * frac * 0.95, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // Glowing outer aura
+      const grad = ctx.createRadialGradient(x, y, 2, x, y, p.radius * 2.2);
+      grad.addColorStop(0, '#FFFFFF');
+      grad.addColorStop(0.45, p.color);
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(x, y, p.radius * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Core orb
+      ctx.fillStyle = p.secondaryColor;
+      ctx.strokeStyle = PALETTE.void;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, p.radius * (0.9 + 0.1 * Math.sin(timeSec * 24)), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private renderAmbientMotes(
+    ctx: CanvasRenderingContext2D,
+    theme: EncounterSpec['theme'],
+    timeSec: number
+  ): void {
+    ctx.save();
+    const color =
+      theme === 'meadow'
+        ? '#FFF2B8'
+        : theme === 'dojo'
+          ? '#D8F3DC'
+          : theme === 'ruins'
+            ? '#A5D8F3'
+            : '#F8DF9B';
+    for (const m of this.motes) {
+      const pulse = this.reducedMotion ? 1 : 0.65 + 0.35 * Math.sin(timeSec * 3 + m.phase);
+      ctx.globalAlpha = m.alpha * pulse;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private renderResonanceRibbon(ctx: CanvasRenderingContext2D, timeSec: number): void {
+    const pulse = this.reducedMotion ? 1 : 0.94 + 0.06 * Math.sin(timeSec * 5.5);
+    const label = '⚡ SWARM RESONANCE READY — 2× CLARITY FINISHER';
+    ctx.save();
+    ctx.font = '800 12.5px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const w = ctx.measureText(label).width + 34;
+    const h = 28;
+    const cx = 640;
+    const cy = 114;
+
+    ctx.fillStyle = 'rgba(26, 18, 12, 0.92)';
+    ctx.strokeStyle = PALETTE.feedbackCrit;
+    ctx.lineWidth = 2.4 * pulse;
+    ctx.beginPath();
+    ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = PALETTE.runeGoalGlow;
+    ctx.fillText(label, cx, cy + 0.5);
+    ctx.restore();
+  }
+
+  private renderCenterBanner(ctx: CanvasRenderingContext2D): void {
+    const alpha = Math.min(1, this.bannerTimer * 2.2);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    const w = Math.max(540, Math.min(760, this.bannerSubtext.length * 8.6 + 96));
+    const bx = 640 - w / 2;
+
+    ctx.fillStyle = 'rgba(24, 18, 14, 0.92)';
+    ctx.strokeStyle = PALETTE.runeGoal;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(bx, 118, w, 78, 16);
+    ctx.fill();
+    ctx.stroke();
+
+    drawRuneShape(ctx, 'goal', bx + 28, 157, 11, true, true);
+    drawRuneShape(ctx, 'goal', bx + w - 28, 157, 11, true, true);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = PALETTE.parchment;
+    ctx.font = '900 23px Georgia, serif';
+    ctx.fillText(this.bannerText, 640, 143);
+
+    ctx.fillStyle = PALETTE.runeGoalGlow;
+    ctx.font = '700 13px Inter, system-ui, sans-serif';
+    ctx.fillText(this.bannerSubtext, 640, 173);
+    ctx.restore();
+  }
+}
+
+export { RUNE_SPECS };

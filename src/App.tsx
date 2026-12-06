@@ -21,7 +21,12 @@ import type {
   HealthResponse,
 } from "../shared/types";
 import { GameEngine } from "./game/engine";
-import type { HudSnapshot, VictorySummary, ZoneId } from "./game/types";
+import type {
+  BattleSlotId,
+  HudSnapshot,
+  VictorySummary,
+  ZoneId,
+} from "./game/types";
 import { useSettings } from "./hooks/useSettings";
 import { useVoiceCaster } from "./hooks/useVoiceCaster";
 import { HudTopBar } from "./components/HudTopBar";
@@ -157,6 +162,7 @@ export default function App() {
     tone: CaptionTone;
   } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const prevBattleActiveRef = useRef(false);
 
   const showTransientToast = useCallback(
     (speaker: string, text: string, tone: CaptionTone = "neutral") => {
@@ -287,6 +293,10 @@ export default function App() {
 
   const activeEncounter: EncounterContext =
     hud?.encounter ?? (DEFAULT_ENCOUNTER as EncounterContext);
+  const battleState = hud?.battle ?? null;
+  const battleActive = Boolean(battleState?.active);
+  const battleInputLocked =
+    battleActive && battleState?.phase !== "PLAYER_COMMAND";
   const anyModalOpen =
     storyIntroOpen ||
     shrineOpen ||
@@ -327,7 +337,7 @@ export default function App() {
     castMode: settings.castMode,
     enableAiTips: settings.enableAiTips,
     classroomSilentMode: settings.classroomSilentMode,
-    disabled: anyModalOpen,
+    disabled: anyModalOpen || battleInputLocked,
     onFocusChange: handleFocusChange,
     onFocusActivity: handleFocusActivity,
     onMicHot: handleMicHot,
@@ -341,6 +351,14 @@ export default function App() {
       engineRef.current?.cancelVoiceCoach();
     }
   }, [voice.isListening]);
+
+  // Clear stale exploration transcript whenever entering a tactical battle
+  useEffect(() => {
+    if (!prevBattleActiveRef.current && battleActive) {
+      voice.setTranscript("");
+    }
+    prevBattleActiveRef.current = battleActive;
+  }, [battleActive, voice]);
 
   // Pass currently lit runes into engine wand-tip glow while focusing
   const litHabits = useMemo(() => {
@@ -368,6 +386,22 @@ export default function App() {
 
   const handleJumpZone = useCallback((zoneId: ZoneId) => {
     engineRef.current?.jumpToZone(zoneId);
+  }, []);
+
+  const handleSelectBattleSlot = useCallback((slot: BattleSlotId | null) => {
+    (
+      engineRef.current as
+        | (GameEngine & { selectBattleSlot?: (s: BattleSlotId | null) => void })
+        | null
+    )?.selectBattleSlot?.(slot);
+  }, []);
+
+  const handleTriggerStage3TestRun = useCallback(() => {
+    (
+      engineRef.current as
+        | (GameEngine & { triggerStage3TestRun?: () => void })
+        | null
+    )?.triggerStage3TestRun?.();
   }, []);
 
   const handleOpenShrine = useCallback(() => {
@@ -504,6 +538,7 @@ export default function App() {
     rawDojo?.stagePrompt || dojoStageInfo.fallbackPrompt;
 
   const showDojoCard =
+    !battleActive &&
     !anyModalOpen &&
     !hud?.tutorial?.active &&
     (Boolean(hud?.dojo?.active) || zoneId === 2);
@@ -525,17 +560,18 @@ export default function App() {
         aria-label="Genie Grimoire magical arena canvas"
       />
 
-      {/* Arcane Focus Edge Vignette */}
+      {/* Arcane Focus Edge Vignette (exploration only — no bullet-time in tactical battle) */}
       <div
         className={`gg-focus-vignette ${
-          hud?.arcaneFocusActive || voice.isListening || voice.isTypingFocused
+          !battleActive &&
+          (hud?.arcaneFocusActive || voice.isListening || voice.isTypingFocused)
             ? "is-active"
             : ""
         }`}
         aria-hidden="true"
       />
 
-      {/* Single-Row 40px Top HUD Bar */}
+      {/* Single-Row 40px Top HUD Bar + Tactical Battle Header */}
       <HudTopBar
         resolve={hud?.resolve ?? 5}
         maxResolve={hud?.maxResolve ?? 5}
@@ -558,12 +594,14 @@ export default function App() {
               }
             : null
         }
+        battle={battleState}
         engineMode={effectiveEngineMode}
         muted={settings.muteSfx}
         musicEnabled={settings.musicEnabled}
         avatarDataUrl={avatarDataUrl}
         spiritAnimal={settings.spiritAnimal}
         onOpenAvatarCreator={() => setAvatarCreatorOpen(true)}
+        onOpenShrine={handleOpenShrine}
         onJumpZone={handleJumpZone}
         onToggleMusic={() => toggleSetting("musicEnabled")}
         onToggleMute={() => toggleSetting("muteSfx")}
@@ -574,8 +612,8 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      {/* Compact Z1 Training Objective Card (top: 62px; left: 14px) */}
-      {hud?.tutorial?.active && !anyModalOpen && (
+      {/* Compact Z1 Training Objective Card (exploration only, top: 62px; left: 14px) */}
+      {!battleActive && hud?.tutorial?.active && !anyModalOpen && (
         <aside className="gg-panel gg-objective-card" aria-label="Trial Objective">
           <div className="gg-objective-head">
             <BookOpen size={14} aria-hidden="true" />
@@ -667,8 +705,8 @@ export default function App() {
         </aside>
       )}
 
-      {/* Interact Prompt Pill — dynamically offset below Boss bar */}
-      {hud?.interactPrompt && !anyModalOpen && (
+      {/* Interact Prompt Pill — exploration only, dynamically offset below Boss bar */}
+      {!battleActive && hud?.interactPrompt && !anyModalOpen && (
         <button
           type="button"
           className="gg-interact-prompt"
@@ -680,8 +718,8 @@ export default function App() {
         </button>
       )}
 
-      {/* Bottom-Left Familiar Dock: hidden when compact so the arena stays wide open */}
-      {hud && hud.familiars.length > 0 && isCastExpanded && zoneId <= 2 && (
+      {/* Bottom-Left Familiar Dock: exploration only, hidden when compact or in battle */}
+      {!battleActive && hud && hud.familiars.length > 0 && isCastExpanded && zoneId <= 2 && (
         <div className="gg-familiar-dock" aria-label="Familiar Squad Status">
           {hud.familiars.map((fam) => {
             const meta = FAMILIAR_META_UI[fam.id];
@@ -708,14 +746,25 @@ export default function App() {
         </div>
       )}
 
-      {/* Bottom Stack: Caption Toast + Adaptive Spell Cast Bar */}
-      <div className={`gg-bottom-stack ${isCastExpanded ? "" : "is-compact"}`}>
-        <CaptionToast
-          visible={settings.captionsAlwaysOn}
-          speaker={activeCaption.speaker}
-          text={activeCaption.text}
-          tone={activeCaption.tone}
-        />
+      {/* Bottom Stack: Caption Toast (exploration) + Adaptive Spell Cast Bar */}
+      <div
+        className={`gg-bottom-stack ${
+          battleActive || isCastExpanded ? "" : "is-compact"
+        }`}
+        style={
+          battleActive
+            ? { width: "min(860px, calc(100vw - 28px))" }
+            : undefined
+        }
+      >
+        {!battleActive && (
+          <CaptionToast
+            visible={settings.captionsAlwaysOn}
+            speaker={activeCaption.speaker}
+            text={activeCaption.text}
+            tone={activeCaption.tone}
+          />
+        )}
 
         <SpellCastBar
           inputRef={voice.inputRef}
@@ -735,11 +784,14 @@ export default function App() {
           shakingHabits={voice.shakingHabits}
           encounter={activeEncounter}
           familiars={hud?.familiars ?? []}
+          battle={battleState}
           showQuickCastChips={settings.showQuickCastChips}
           classroomSilentMode={settings.classroomSilentMode}
           onToggleMic={voice.toggleMicButton}
           onFocusType={voice.focusTextInput}
           onOpenShrine={handleOpenShrine}
+          onSelectBattleSlot={handleSelectBattleSlot}
+          onTriggerTestRun={handleTriggerStage3TestRun}
           onAppendChip={voice.appendChip}
           onSubmit={() => {
             void voice.submitCast(voice.transcript, "text");
@@ -748,9 +800,9 @@ export default function App() {
         />
       </div>
 
-      {/* Opt-In After-Zone Plain-English Coaching Prompt & Scroll */}
+      {/* Opt-In After-Zone Plain-English Coaching Prompt & Scroll (hidden during active tactical battle) */}
       <ZoneReviewModal
-        payload={zoneReviewPayload}
+        payload={battleActive ? null : zoneReviewPayload}
         byokApiKey={byokApiKey}
         voiceCoachEnabled={settings.voiceCoachEnabled}
         onSpeakSummary={handleSpeakStoryNarration}

@@ -655,3 +655,98 @@ export class FamiliarSystem {
     });
   }
 }
+
+export interface BattleSwarmSummary {
+  handoffOrder: FamiliarId[];
+  resonanceReady: boolean;
+  sharedBlackboard: boolean;
+  preventDuplicateTargets: boolean;
+  evalResult: FamiliarEvalResponse;
+  byId: Record<
+    FamiliarId,
+    {
+      enabled: boolean;
+      tuned: boolean;
+      misbehavior: FamiliarMisbehavior;
+      tip: string;
+    }
+  >;
+}
+
+/**
+ * Turn-based battle helper: evaluates a FamiliarSwarmConfig for BattleArena SWARM_PREP
+ * and Stage 3 Test Run waves without mutating real-time FamiliarSystem state.
+ */
+export function evaluateBattleSwarmConfig(
+  swarmConfig?: Partial<FamiliarSwarmConfig> | null
+): BattleSwarmSummary {
+  const effectiveConfig = (
+    swarmConfig && Array.isArray(swarmConfig.familiars)
+      ? swarmConfig
+      : PRESET_FAMILIAR_CONFIGS.storybook_starter
+  ) as FamiliarSwarmConfig;
+
+  const evalResult = evaluateFamiliarSwarmLocally(effectiveConfig) as FamiliarEvalResponse;
+  const rawOrder = effectiveConfig.swarm?.handoffOrder;
+  const defaultOrder: FamiliarId[] = ['scout_sprite', 'critic_wisp', 'ward_golem'];
+  const handoffOrder: FamiliarId[] =
+    Array.isArray(rawOrder) && rawOrder.length > 0
+      ? (rawOrder.filter((id): id is FamiliarId =>
+          id === 'scout_sprite' || id === 'ward_golem' || id === 'critic_wisp'
+        ) as FamiliarId[])
+      : defaultOrder;
+
+  for (const id of defaultOrder) {
+    if (!handoffOrder.includes(id)) handoffOrder.push(id);
+  }
+
+  const sharedBlackboard = Boolean(effectiveConfig.swarm?.sharedBlackboard);
+  const preventDuplicateTargets = Boolean(effectiveConfig.swarm?.preventDuplicateTargets);
+
+  const buildEntry = (id: FamiliarId) => {
+    const cfg = effectiveConfig.familiars?.find((f) => f.id === id);
+    const ev = evalResult.familiars?.[id];
+    const enabled = cfg ? Boolean(cfg.enabled) : true;
+    let misbehavior: FamiliarMisbehavior = ev?.misbehavior ?? 'none';
+
+    if (misbehavior === 'too_many_cooks') {
+      if (id === 'scout_sprite' && ((ev?.clearGoal ?? 0) < 0.55 || (ev?.contextPointing ?? 0) < 0.55)) {
+        misbehavior = 'butterfly_distraction';
+      } else if (id === 'ward_golem' && (ev?.constraints ?? 0) < 0.55) {
+        misbehavior = 'wrong_way_shield';
+      } else if (id === 'critic_wisp' && (ev?.verification ?? 0) < 0.55) {
+        misbehavior = 'gullible_stamp';
+      }
+    }
+
+    const tuned = enabled && misbehavior === 'none';
+    return {
+      enabled,
+      tuned,
+      misbehavior,
+      tip: ev?.tip ?? `${FAMILIAR_META[id].name} ready!`,
+    };
+  };
+
+  const byId: BattleSwarmSummary['byId'] = {
+    scout_sprite: buildEntry('scout_sprite'),
+    ward_golem: buildEntry('ward_golem'),
+    critic_wisp: buildEntry('critic_wisp'),
+  };
+
+  const resonanceReady =
+    sharedBlackboard &&
+    preventDuplicateTargets &&
+    byId.scout_sprite.tuned &&
+    byId.ward_golem.tuned &&
+    byId.critic_wisp.tuned;
+
+  return {
+    handoffOrder,
+    resonanceReady,
+    sharedBlackboard,
+    preventDuplicateTargets,
+    evalResult,
+    byId,
+  };
+}

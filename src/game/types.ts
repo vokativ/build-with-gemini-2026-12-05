@@ -14,6 +14,92 @@ import type {
 
 export type ZoneId = 1 | 2 | 3 | 4;
 
+export type GameMode =
+  | 'exploration'
+  | 'battle_transition_in'
+  | 'battle'
+  | 'battle_transition_out';
+
+export type BattlePhase =
+  | 'INTRO'
+  | 'SWARM_PREP'
+  | 'PLAYER_COMMAND'
+  | 'PLAYER_CAST'
+  | 'ENEMY_TURN'
+  | 'VICTORY'
+  | 'REWIND';
+
+export type BattleSlotId = 'top' | 'middle' | 'bottom' | 'front' | 'back';
+
+export type BattleEncounterKind =
+  | 'z1_tutorial'
+  | 'z2_dojo_scout'
+  | 'z2_dojo_ward'
+  | 'z2_dojo_critic'
+  | 'z3_ring_trial'
+  | 'z3_swarm_trial'
+  | 'z4_hydra_boss';
+
+export interface EnemyIntent {
+  kind: 'attack' | 'volley' | 'breath' | 'shuffle' | 'taunt' | 'idle';
+  damage: number;
+  label: string;
+  targetSlot?: string;
+}
+
+export interface BattleTarget {
+  id: string;
+  slot: BattleSlotId;
+  x: number;
+  y: number;
+  name: string;
+  kind: 'dummy' | 'imp' | 'decoy' | 'hydra_head' | 'lantern' | 'launcher';
+  hp: number;
+  maxHp: number;
+  isReal: boolean;
+  isFragile?: boolean;
+  hasShadow: boolean;
+  weakness?: string;
+  markedByScout?: boolean;
+  verifiedByCritic?: boolean;
+  intent?: EnemyIntent;
+  defeated: boolean;
+  flashTimer: number;
+}
+
+export interface BattleHudState {
+  active: boolean;
+  encounterKind: BattleEncounterKind;
+  title: string;
+  subtitle: string;
+  phase: BattlePhase;
+  round: number;
+  selectedSlot: BattleSlotId | null;
+  targets: Array<{
+    id: string;
+    slot: BattleSlotId;
+    name: string;
+    kind: string;
+    hp: number;
+    maxHp: number;
+    defeated: boolean;
+    isFragile?: boolean;
+    intentLabel?: string;
+    marked?: boolean;
+    verified?: boolean;
+  }>;
+  ringActive: boolean;
+  ringSafe: boolean;
+  ringTurns: number;
+  swarmStepIndex: number;
+  resonanceReady: boolean;
+  canTestRun: boolean;
+  testRunActive: boolean;
+  starterChips: string[];
+  lastFeedbackLine?: string;
+  showDontTellHint?: string;
+}
+
 export type PlayerElement = 'fire' | 'thunder' | 'water' | 'rock';
 
 export type SpiritAnimal = 'owl' | 'fox' | 'wolf' | 'dragon' | 'cat';
@@ -101,6 +187,7 @@ export interface ProtectionRing {
   life: number;
   maxLife: number;
   singeCooldown: number;
+  turnsRemaining?: number;
 }
 
 export interface CastHistoryEntry {
@@ -165,6 +252,8 @@ export interface HudSnapshot {
   sandboxMode: boolean;
   lastCastOutcome: SpellOutcome | null;
   lastMissingHabits: HabitKey[];
+  mode?: GameMode;
+  battle?: BattleHudState | null;
 }
 
 export interface GameEngineCallbacks {

@@ -51,16 +51,16 @@ const VAGUE_CATCHALL_RE =
   /\b(something|anything|stuff|whatever|just win|do magic|fix it|help me)\b/gi;
 
 const FAMILIAR_OR_POSITION_RE =
-  /\b(scout|sprite|ward|golem|critic|wisp|left|right|center|middle|front|back|behind|nearest|closest|shield|head|real|decoy|mirage|fake|shadow|collar|rune|crown|glowing|core|imp|hydra|dummy)\b/gi;
+  /\b(scout|sprite|ward|golem|critic|wisp|left|right|top|upper|high|north|middle|center|centre|mid|bottom|lower|low|south|front|near|first|back|rear|far|behind|nearest|closest|shield|hydra head|head|real|decoy|mirage|fake|shadow|collar|rune|crown|glowing|core|imp|hydra|dummy|crystal lantern|lantern)\b/gi;
 
 const NEGATIVE_GUARDRAIL_RE =
-  /\b(don't|do not|dont|avoid|without|never|except|no friendly|spare|keep .{1,24} safe|stay away|not the|skip the|ignore the|don't hit|do not hit)\b/gi;
+  /\b(don't|do not|dont|doesn't|doesnt|does not|won't|wont|avoid|without|never|except|no friendly|spare|keep .{1,24} safe|stay away|not the|skip the|ignore the|don't hit|do not hit|don't hurt|dont hurt|doesn't hurt|doesnt hurt|does not hurt|safe for me|moves? with me|follows? me|stays? with me|avoid the lantern|don't hit the lantern)\b/gi;
 
 const SCOPE_LIMIT_RE =
-  /\b(only|just the|single|one|max|at most|under \d+|within \d+|short|brief|low mana|save mana|reserve|cap|limit|1 target|one target)\b/gi;
+  /\b(only block|only|just the|single|one|max|at most|under \d+|within \d+|short|brief|low mana|save mana|reserve|cap|limit|1 target|one target|safe)\b/gi;
 
 const PROTECTED_ENTITY_RE =
-  /\b(lantern|lanterns|villager|villagers|ally|allies|shrine|friend|friends|myself|decor|butterfly|butterflies|bookshelf|bookshelves|teacup|pillars?)\b/gi;
+  /\b(crystal lanterns?|lantern|lanterns|villager|villagers|ally|allies|shrine|friend|friends|myself|decor|butterfly|butterflies|bookshelf|bookshelves|teacup|pillars?)\b/gi;
 
 const VERIFY_PHRASES_RE =
   /\b(verify|check|confirm|double[- ]check|validate|test|make sure|inspect|prove|tell me if|report if|is it real|real or fake|fact[- ]check|shadow check|check its shadow)\b/gi;
@@ -157,6 +157,22 @@ function isGibberishOrSpam(tokens) {
 }
 
 /**
+ * Extract an explicit spatial battle slot from a player's prompt, if named.
+ * @param {string} prompt
+ * @returns {'top' | 'middle' | 'bottom' | 'front' | 'back' | null}
+ */
+export function extractSpatialSlot(prompt) {
+  if (typeof prompt !== "string" || !prompt.trim()) return null;
+  const lower = prompt.toLowerCase();
+  if (/\b(top|upper|high|north)\b/.test(lower)) return "top";
+  if (/\b(middle|center|centre|mid)\b/.test(lower)) return "middle";
+  if (/\b(bottom|lower|low|south)\b/.test(lower)) return "bottom";
+  if (/\b(front|near|first)\b/.test(lower)) return "front";
+  if (/\b(back|rear|far)\b/.test(lower)) return "back";
+  return null;
+}
+
+/**
  * Compute Duolingo-style highlight spans and per-habit scores locally (<1ms).
  */
 export function analyzePromptLocally(transcript, encounterInput = {}) {
@@ -244,6 +260,9 @@ export function analyzePromptLocally(transcript, encounterInput = {}) {
   if (familiarPosSpans.length > 0) {
     contextProb += 0.25;
     allSpans.push(...familiarPosSpans);
+  }
+  if (extractSpatialSlot(trimmed) !== null) {
+    contextProb += 0.25;
   }
   if (hazardSpans.length > 0) {
     contextProb += 0.1;

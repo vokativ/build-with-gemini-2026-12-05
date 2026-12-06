@@ -8,6 +8,8 @@ import {
   TrendingUp,
   Loader2,
   ScrollText,
+  Gamepad2,
+  Briefcase,
 } from "lucide-react";
 import type { HabitKey } from "../../shared/types";
 import type { ZoneId } from "../game/types";
@@ -45,20 +47,92 @@ export interface ZoneReviewModalProps {
   onDismiss: () => void;
 }
 
+interface StageTransferBridge {
+  stageLabel: string;
+  habitRule: string;
+  inGamePrompt: string;
+  inGameWhy: string;
+  realWorldPrompt: string;
+  realWorldWhy: string;
+  fallbackTip: string;
+  fallbackSpoken: string;
+}
+
+const STAGE_TRANSFER_BRIDGES: Record<ZoneId, StageTransferBridge> = {
+  1: {
+    stageLabel: "Stage 1 · Clear Goal & Context",
+    habitRule: "State the exact outcome, point to the real target, and check proof.",
+    inGamePrompt: '"Fire bolt middle dummy, verify shadow."',
+    inGameWhy: "Named the exact target and checked the ground shadow to skip the Mirage.",
+    realWorldPrompt:
+      '"Summarize Q3 sales from this PDF in 3 bullets. Quote exact page numbers."',
+    realWorldWhy: "Works in Gemini, Copilot, ChatGPT, or Claude—no vague guesses.",
+    fallbackTip:
+      "Next stage, split big jobs across Scout, Ward, and Critic instead of one giant spell.",
+    fallbackSpoken:
+      "Zone 1 clear! State your goal, name your source, and verify before you act.",
+  },
+  2: {
+    stageLabel: "Stage 2 · Role Delegation (Dojo)",
+    habitRule: "Stop asking one AI to do everything. Assign clear, focused roles.",
+    inGamePrompt: "Scout spots the target. Ward blocks hazards. Critic pops Mirages.",
+    inGameWhy: "Three focused helpers outperform one overloaded wizard.",
+    realWorldPrompt:
+      '"Step 1: Pull key facts from this doc. Step 2: Flag risks. Step 3: Draft the reply."',
+    realWorldWhy: "Separates research, review, and writing for sharper results.",
+    fallbackTip:
+      "In the Ruins, add explicit safety rules so your spells never splash fragile allies.",
+    fallbackSpoken:
+      "Dojo complete! Split big AI tasks into clear roles: spot, shield, and verify.",
+  },
+  3: {
+    stageLabel: "Stage 3 · Safety Guardrails & Scope",
+    habitRule: "Tell AI what NOT to touch before it takes action.",
+    inGamePrompt: '"Strike only the top imp. Avoid the Crystal Lantern."',
+    inGameWhy: "Clear boundaries protect fragile allies and stop costly side effects.",
+    realWorldPrompt:
+      '"Rewrite this client email in a calm tone. Do not change prices, dates, or legal terms."',
+    realWorldWhy: "Protects sensitive numbers, names, and policies in daily work.",
+    fallbackTip:
+      "For the Hydra Boss, combine all 4 habits: verify the shadow first, then strike.",
+    fallbackSpoken:
+      "Ruins cleared! Always set clear guardrails before letting AI edit or act.",
+  },
+  4: {
+    stageLabel: "Stage 4 · Hallucination Verification",
+    habitRule: "Never trust a loud answer without evidence. Verify, bound, then act.",
+    inGamePrompt: '"Verify shadow, strike only the real Hydra head, skip mirages."',
+    inGameWhy: "Exposed the one real head and ignored confident illusions.",
+    realWorldPrompt:
+      '"List 3 sources for this claim. Mark any quote you cannot verify as [UNVERIFIED]."',
+    realWorldWhy: "Catches fabricated citations and bad math before you share them.",
+    fallbackTip:
+      "Carry these 4 habits—Goal, Context, Guardrails, Check—into every AI chat.",
+    fallbackSpoken:
+      "Hydra tamed! Always verify AI claims with evidence before you trust or share.",
+  },
+};
+
 function buildLocalFallbackCoach(payload: ZoneCompletedPayload): ZoneCoachResult {
   const count = payload.casts.length;
   const crits = payload.casts.filter((c) => c.outcome === "critical").length;
+  const bridge = STAGE_TRANSFER_BRIDGES[payload.zoneId] ?? STAGE_TRANSFER_BRIDGES[1];
+
   return {
     engine: "local-fallback",
     praise:
       crits > 0
-        ? `You cleared ${payload.zoneName} with ${crits} Critical Clarity ${crits === 1 ? "spell" : "spells"} — your instructions were crisp and easy to follow!`
-        : `You completed ${payload.zoneName} in ${Math.max(1, count)} ${count === 1 ? "cast" : "casts"} and kept experimenting until your spells landed!`,
-    nextTip:
-      "In the next zone, try naming your target, adding one safety rule (like what to avoid), and asking to double-check the result.",
-    strengthTag: crits > 0 ? "Clear Spellcraft" : "Steady Explorer",
-    growthTag: "Add Safety Rules & Checks",
-    spokenSummary: `Well done completing ${payload.zoneName}! Next, combine a clear target with one safety rule and a quick check for Critical Clarity.`,
+        ? `You cleared ${payload.zoneName} with ${crits} Critical Clarity ${crits === 1 ? "cast" : "casts"}. Your instructions were crisp and easy to follow.`
+        : `You cleared ${payload.zoneName} in ${Math.max(1, count)} ${count === 1 ? "cast" : "casts"}. You tested, adjusted, and landed the win.`,
+    nextTip: bridge.fallbackTip,
+    strengthTag: crits > 0 ? "Clear Spellcraft" : "Steady Problem-Solver",
+    growthTag:
+      payload.zoneId === 1
+        ? "Delegate Roles"
+        : payload.zoneId === 2
+          ? "Add Safety Rules"
+          : "Verify Every Claim",
+    spokenSummary: bridge.fallbackSpoken,
   };
 }
 
@@ -146,6 +220,8 @@ export function ZoneReviewModal({
 
   if (!payload) return null;
 
+  const bridge = STAGE_TRANSFER_BRIDGES[payload.zoneId] ?? STAGE_TRANSFER_BRIDGES[1];
+
   // Phase A: Non-blocking top-center opt-in prompt
   if (!optedIn) {
     return (
@@ -157,8 +233,8 @@ export function ZoneReviewModal({
         <div className="gg-zone-review-banner-copy">
           <Sparkles size={16} color="#FBBF24" aria-hidden="true" />
           <span>
-            <strong>{payload.zoneName} Complete!</strong> Want the Archmage&apos;s
-            everyday-English tip on how to level up?
+            <strong>{payload.zoneName} Complete!</strong> See how this habit works
+            in Gemini, Copilot, ChatGPT, or Claude?
           </span>
         </div>
         <div className="gg-zone-review-banner-actions">
@@ -168,7 +244,7 @@ export function ZoneReviewModal({
             onClick={() => void handleOptIn()}
           >
             <Sparkles size={14} aria-hidden="true" />
-            <span>Yes, Coach Me</span>
+            <span>View Real-World Tip</span>
           </button>
           <button
             type="button"
@@ -182,7 +258,7 @@ export function ZoneReviewModal({
     );
   }
 
-  // Phase B: Plain-English Archmage Review Scroll Modal
+  // Phase B: Plain-English Archmage Review & Real-World Transfer Scroll
   return (
     <div
       className="gg-modal-backdrop gg-chronicle-backdrop"
@@ -199,10 +275,10 @@ export function ZoneReviewModal({
             <div className="gg-chronicle-heading-group">
               <span className="gg-chronicle-eyebrow">
                 <ScrollText size={13} aria-hidden="true" />
-                ARCHMAGE COACHING NOTE &middot; {payload.zoneName.toUpperCase()}
+                {bridge.stageLabel.toUpperCase()}
               </span>
               <h2 id="gg-zone-coach-title" className="gg-chronicle-title">
-                Your Spellcraft Progress
+                From Game Habit to Real-World AI
               </h2>
             </div>
 
@@ -235,10 +311,166 @@ export function ZoneReviewModal({
             <span className="gg-chronicle-rule-line" />
           </div>
 
+          {/* 2-Column In-Game vs Real-World Transfer Bridge */}
+          <section
+            aria-label="In the Game versus At Work or School"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+              padding: "12px 14px",
+              borderRadius: 6,
+              border: "1.5px solid rgba(143, 96, 25, 0.55)",
+              background: "rgba(255, 251, 238, 0.85)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "baseline",
+                justifyContent: "space-between",
+                gap: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <strong
+                style={{
+                  fontFamily: "var(--font-display)",
+                  fontSize: 13.5,
+                  color: "#1c1108",
+                  letterSpacing: "0.02em",
+                }}
+              >
+                Core Rule: {bridge.habitRule}
+              </strong>
+              <span
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  color: "#7c2d12",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.04em",
+                }}
+              >
+                Gemini &middot; Copilot &middot; ChatGPT &middot; Claude
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: 10,
+              }}
+            >
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 5,
+                  background: "rgba(245, 235, 210, 0.72)",
+                  border: "1px solid rgba(143, 96, 25, 0.35)",
+                  borderLeft: "3.5px solid #b45309",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontSize: 11.5,
+                    fontWeight: 800,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.04em",
+                    color: "#7c2d12",
+                  }}
+                >
+                  <Gamepad2 size={13} aria-hidden="true" />
+                  In the Game
+                </span>
+                <p
+                  style={{
+                    margin: 0,
+                    fontFamily: "Georgia, 'Times New Roman', serif",
+                    fontSize: 13.5,
+                    fontWeight: 700,
+                    lineHeight: 1.4,
+                    color: "#1c1108",
+                  }}
+                >
+                  {bridge.inGamePrompt}
+                </p>
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: 12.5,
+                    lineHeight: 1.4,
+                    color: "#4a3219",
+                  }}
+                >
+                  {bridge.inGameWhy}
+                </p>
+              </div>
+
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 5,
+                  background: "rgba(236, 253, 245, 0.85)",
+                  border: "1px solid rgba(4, 120, 87, 0.35)",
+                  borderLeft: "3.5px solid #047857",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontSize: 11.5,
+                    fontWeight: 800,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.04em",
+                    color: "#065f46",
+                  }}
+                >
+                  <Briefcase size={13} aria-hidden="true" />
+                  At Work / School
+                </span>
+                <p
+                  style={{
+                    margin: 0,
+                    fontFamily: "Georgia, 'Times New Roman', serif",
+                    fontSize: 13.5,
+                    fontWeight: 700,
+                    lineHeight: 1.4,
+                    color: "#064e3b",
+                  }}
+                >
+                  {bridge.realWorldPrompt}
+                </p>
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: 12.5,
+                    lineHeight: 1.4,
+                    color: "#1e3a2f",
+                  }}
+                >
+                  {bridge.realWorldWhy}
+                </p>
+              </div>
+            </div>
+          </section>
+
           {loading || !result ? (
             <div className="gg-zone-coach-loading">
               <Loader2 size={22} className="gg-spin" aria-hidden="true" />
-              <span>The Archmage is reviewing your spells...</span>
+              <span>Reviewing your spells...</span>
             </div>
           ) : (
             <>
@@ -249,18 +481,18 @@ export function ZoneReviewModal({
                 </span>
                 <span className="gg-coach-tag is-growth">
                   <TrendingUp size={14} aria-hidden="true" />
-                  <span>Next Level: {result.growthTag}</span>
+                  <span>Next Step: {result.growthTag}</span>
                 </span>
               </div>
 
               <div className="gg-zone-coach-cards">
                 <section className="gg-coach-note-box is-praise">
-                  <h3 className="gg-coach-note-heading">What You Did Well</h3>
+                  <h3 className="gg-coach-note-heading">What Worked</h3>
                   <p className="gg-coach-note-body">{result.praise}</p>
                 </section>
 
                 <section className="gg-coach-note-box is-tip">
-                  <h3 className="gg-coach-note-heading">How to Level Up</h3>
+                  <h3 className="gg-coach-note-heading">Try Next</h3>
                   <p className="gg-coach-note-body">{result.nextTip}</p>
                 </section>
               </div>

@@ -24,11 +24,13 @@ import type {
   HabitKey,
   SpellOutcome,
 } from '../../shared/types.ts';
+import { BattleArena } from './battleArena.ts';
 import { HallucinationHydra } from './bossHydra.ts';
 import { EffectsManager } from './effects.ts';
 import { FamiliarSystem } from './familiars.ts';
 import { PALETTE, type HabitRuneKey } from './palette.ts';
 import { SoundEffects } from './sfx.ts';
+import { ScreenTransition } from './transitions.ts';
 import {
   drawArchmage,
   drawDojoLauncher,
@@ -42,11 +44,14 @@ import {
   type WizardRenderState,
 } from './sprites.ts';
 import type {
+  BattleEncounterKind,
+  BattleSlotId,
   CaptionMessage,
   CastHistoryEntry,
   ClassroomSettings,
   EnemyEntity,
   GameEngineCallbacks,
+  GameMode,
   HabitMasteryStats,
   HazardProjectile,
   HudSnapshot,
@@ -84,6 +89,11 @@ export class GameEngine implements IGameEngine {
   private hudEmitAccum = 0;
 
   // Subsystems
+  private mode: GameMode = 'exploration';
+  private transition = new ScreenTransition();
+  private battleArena: BattleArena;
+  private completedEncounters = new Set<BattleEncounterKind>();
+  private encounterTriggerCooldown = 0;
   private effects = new EffectsManager();
   private sfx = new SoundEffects();
   private familiars: FamiliarSystem;
@@ -186,6 +196,7 @@ export class GameEngine implements IGameEngine {
   private boundKeyDown: (e: KeyboardEvent) => void;
   private boundKeyUp: (e: KeyboardEvent) => void;
   private boundPointerDown: () => void;
+  private boundCanvasPointerDown: (e: PointerEvent) => void;
   private boundBlur: () => void;
 
   constructor(canvas: HTMLCanvasElement, callbacks: GameEngineCallbacks) {
@@ -205,6 +216,37 @@ export class GameEngine implements IGameEngine {
     this.player.x = z1.spawn.x;
     this.player.y = z1.spawn.y;
     this.familiars = new FamiliarSystem(this.player.x, this.player.y);
+    this.battleArena = new BattleArena({
+      onCaption: (speaker, text, mood) => {
+        const validSpeakers: CaptionMessage['speaker'][] = [
+          'Archmage',
+          'Scout',
+          'Ward',
+          'Critic',
+          'Grimoire',
+        ];
+        const mappedSpeaker = validSpeakers.includes(speaker as CaptionMessage['speaker'])
+          ? (speaker as CaptionMessage['speaker'])
+          : 'Archmage';
+        const validTones: CaptionMessage['tone'][] = ['info', 'crit', 'solid', 'miscast', 'swarm'];
+        const mappedTone = validTones.includes(mood as CaptionMessage['tone'])
+          ? (mood as CaptionMessage['tone'])
+          : 'info';
+        this.pushCaption(mappedSpeaker, text, mappedTone);
+        this.emitHudSnapshot();
+      },
+      onAudioEvent: (kind) => this.handleBattleAudioEvent(kind),
+      onVictory: (kind) => this.handleBattleVictory(kind),
+      onRewind: (kind) => this.handleBattleRewind(kind),
+      onPlayerDamage: (amount) => {
+        this.resolve = Math.max(0, this.resolve - amount);
+        this.emitHudSnapshot();
+      },
+      onPlayerManaDelta: (delta) => {
+        this.mana = Math.max(0, Math.min(this.maxMana, this.mana + delta));
+        this.emitHudSnapshot();
+      },
+    });
 
     this.boundKeyDown = this.handleKeyDown.bind(this);
     this.boundKeyUp = this.handleKeyUp.bind(this);
@@ -212,6 +254,7 @@ export class GameEngine implements IGameEngine {
       this.sfx.unlockFromGesture();
       this.sfx.setMusicZone(this.zoneId, this.player.arcaneFocus);
     };
+    this.boundCanvasPointerDown = this.handleCanvasPointerDown.bind(this);
     this.boundBlur = () => this.keys.clear();
 
     this.pushCaption(
@@ -235,6 +278,7 @@ export class GameEngine implements IGameEngine {
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
     window.addEventListener('pointerdown', this.boundPointerDown);
+    this.canvas.addEventListener('pointerdown', this.boundCanvasPointerDown);
     window.addEventListener('blur', this.boundBlur);
     this.lastFrameTs = performance.now();
     this.emitHudSnapshot();
@@ -256,8 +300,263 @@ export class GameEngine implements IGameEngine {
     window.removeEventListener('keydown', this.boundKeyDown);
     window.removeEventListener('keyup', this.boundKeyUp);
     window.removeEventListener('pointerdown', this.boundPointerDown);
+    this.canvas.removeEventListener('pointerdown', this.boundCanvasPointerDown);
     window.removeEventListener('blur', this.boundBlur);
     this.sfx.destroy();
+  }
+
+  private getAvatarStyle(): {
+    playerElement: PlayerElement;
+    spiritAnimal: string;
+    reducedMotion: boolean;
+  } {
+    return {
+      playerElement: this.settings.playerElement ?? 'fire',
+      spiritAnimal: this.settings.spiritAnimal ?? 'owl',
+      reducedMotion: this.settings.reducedMotion,
+    };
+  }
+
+  private handleBattleAudioEvent(
+    kind: 'cast' | 'hit' | 'crit' | 'miscast' | 'ring' | 'victory' | 'enemy_hit' | 'swarm'
+  ): void {
+    switch (kind) {
+      case 'cast':
+      case 'hit':
+        this.sfx.playSolid();
+        break;
+      case 'crit':
+        this.sfx.playCrit();
+        break;
+      case 'miscast':
+        this.sfx.playMiscast();
+        break;
+      case 'ring':
+        this.sfx.playShieldBlock();
+        break;
+      case 'victory':
+        this.sfx.playVictory();
+        break;
+      case 'enemy_hit':
+        this.sfx.playResolveBump();
+        break;
+      case 'swarm':
+        this.sfx.playHelperTrained();
+        break;
+    }
+  }
+
+  public startBattleEncounter(kind: BattleEncounterKind): void {
+    if (
+      this.transition.active ||
+      this.mode === 'battle_transition_in' ||
+      this.mode === 'battle_transition_out'
+    ) {
+      return;
+    }
+
+    this.keys.clear();
+    this.player.arcaneFocus = false;
+    this.prevLitHabits.clear();
+    this.mode = 'battle_transition_in';
+    this.sfx.unlockFromGesture();
+    this.sfx.playShrine();
+    this.emitHudSnapshot();
+
+    this.transition.start(
+      () => {
+        this.mode = 'battle';
+        this.enemies = [];
+        this.hazards = [];
+        this.protectionRing = null;
+        this.battleArena.startEncounter(
+          kind,
+          {
+            hp: this.resolve,
+            maxHp: this.maxResolve,
+            mp: Math.round(this.mana),
+            maxMp: this.maxMana,
+            avatarStyle: this.getAvatarStyle(),
+          },
+          this.familiars.config,
+          this.familiars.getHudStates()
+        );
+        this.emitHudSnapshot();
+      },
+      () => {
+        this.emitHudSnapshot();
+      }
+    );
+  }
+
+  public selectBattleSlot(slot: BattleSlotId | null): void {
+    this.battleArena.selectSlot(slot);
+    this.emitHudSnapshot();
+  }
+
+  public triggerStage3TestRun(): void {
+    this.battleArena.triggerTestRun(this.familiars.config);
+    this.emitHudSnapshot();
+  }
+
+  public exitBattleToExploration(onArrived?: () => void): void {
+    if (this.mode === 'battle_transition_out') return;
+    if (this.mode === 'exploration' && !this.battleArena.isActive()) {
+      onArrived?.();
+      return;
+    }
+
+    this.keys.clear();
+    this.player.arcaneFocus = false;
+    this.mode = 'battle_transition_out';
+    this.emitHudSnapshot();
+
+    this.transition.start(
+      () => {
+        this.battleArena.reset();
+        this.mode = 'exploration';
+        this.encounterTriggerCooldown = 2.5;
+        this.enemies = [];
+        this.hazards = [];
+        if (this.zoneId === 2) {
+          this.spawnDojoProps();
+        }
+        this.emitHudSnapshot();
+        onArrived?.();
+      },
+      () => {
+        this.emitHudSnapshot();
+      }
+    );
+  }
+
+  private handleBattleVictory(kind: BattleEncounterKind): void {
+    this.completedEncounters.add(kind);
+    this.resolve = this.maxResolve;
+    this.mana = this.maxMana;
+    this.sfx.playVictory();
+
+    if (kind === 'z1_tutorial') {
+      this.zone1ArchUnlocked = true;
+      this.tutorialStep = 7;
+      this.sparkShattered = true;
+      this.holoTwinAlive = false;
+      this.xp += 60;
+      this.tamedImps += 1;
+      this.exitBattleToExploration(() => {
+        this.effects.spawnArcadeSplash(
+          'ZONE 1 COMPLETE!',
+          'Zone 2 Familiar Glade Unlocked!',
+          PALETTE.runeVerification,
+          PALETTE.runeGoal
+        );
+        this.pushCaption(
+          'Archmage',
+          'All 4 Runes mastered! Step through the glowing East Archway to the Familiar Glade!',
+          'crit'
+        );
+        this.sfx.speakHint('Trial complete! Step east into the Familiar Glade!', true);
+        this.fireZoneCompleted(1);
+        this.emitHudSnapshot();
+      });
+      return;
+    }
+
+    if (kind === 'z2_dojo_scout' || kind === 'z2_dojo_ward' || kind === 'z2_dojo_critic') {
+      const famId: FamiliarId =
+        kind === 'z2_dojo_scout'
+          ? 'scout_sprite'
+          : kind === 'z2_dojo_ward'
+            ? 'ward_golem'
+            : 'critic_wisp';
+      this.exitBattleToExploration(() => {
+        this.trainDojoFamiliar(famId, false);
+        this.emitHudSnapshot();
+      });
+      return;
+    }
+
+    if (kind === 'z3_ring_trial') {
+      this.zone3Wave = Math.max(this.zone3Wave, 2);
+      this.xp += 45;
+      this.tamedImps += 2;
+      this.exitBattleToExploration(() => {
+        this.player.x = Math.min(this.player.x, 660);
+        this.effects.spawnArcadeSplash(
+          '🛡️ RING TRIAL CLEARED!',
+          'Tune at Shrine, then step east for Swarm Trial!',
+          PALETTE.runeConstraints,
+          PALETTE.runeVerification
+        );
+        this.pushCaption(
+          'Archmage',
+          'Protection Ring Trial cleared! Tune your Swarm at the Shrine, then step east or press [E] for the Swarm Trial!',
+          'swarm'
+        );
+        this.emitHudSnapshot();
+      });
+      return;
+    }
+
+    if (kind === 'z3_swarm_trial') {
+      this.zone3Wave = 3;
+      this.zone3ArchUnlocked = true;
+      this.xp += 60;
+      this.tamedImps += 3;
+      this.exitBattleToExploration(() => {
+        this.effects.spawnArcadeSplash(
+          'COURTYARD CLEARED!!',
+          'Zone 4 Boss Gate Unlocked!',
+          PALETTE.runeVerification,
+          PALETTE.feedbackCrit
+        );
+        this.pushCaption(
+          'Archmage',
+          'Swarm Trial mastered! Step through the East Archway to challenge the Hallucination Hydra!',
+          'crit'
+        );
+        this.fireZoneCompleted(3);
+        this.emitHudSnapshot();
+      });
+      return;
+    }
+
+    if (kind === 'z4_hydra_boss') {
+      this.xp = Math.max(this.xp + 120, 450);
+      this.exitBattleToExploration(() => {
+        this.pushCaption(
+          'Archmage',
+          'Incredible! The Hydra is tamed and curled up sleeping on its star pillow!',
+          'crit'
+        );
+        this.triggerVictory();
+      });
+    }
+  }
+
+  private handleBattleRewind(_kind: BattleEncounterKind): void {
+    this.resolve = this.maxResolve;
+    this.mana = this.maxMana;
+    this.sfx.playShrine();
+    this.pushCaption(
+      'Archmage',
+      'Time Rewind! Your Resolve and Mana are restored — try again with a clearer spell!',
+      'info'
+    );
+    this.emitHudSnapshot();
+  }
+
+  private handleCanvasPointerDown(e: PointerEvent): void {
+    this.sfx.unlockFromGesture();
+    this.sfx.setMusicZone(this.zoneId, this.player.arcaneFocus);
+    if (this.mode !== 'battle' || this.shrineOpen || this.paused || this.victoryOpen) return;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const canvasX = ((e.clientX - rect.left) / rect.width) * WORLD_WIDTH;
+    const canvasY = ((e.clientY - rect.top) / rect.height) * WORLD_HEIGHT;
+    if (this.battleArena.handleCanvasClick(canvasX, canvasY)) {
+      this.emitHudSnapshot();
+    }
   }
 
   setClassroomSettings(settings: Partial<ClassroomSettings>): void {
@@ -719,6 +1018,9 @@ export class GameEngine implements IGameEngine {
   }
 
   jumpToZone(zoneId: ZoneId): void {
+    this.mode = 'exploration';
+    this.battleArena.reset();
+    this.encounterTriggerCooldown = 1.2;
     this.zoneId = zoneId;
     const layout = ZONE_LAYOUTS[zoneId];
     this.player.x = layout.spawn.x;
@@ -780,11 +1082,17 @@ export class GameEngine implements IGameEngine {
       this.familiars.unlockAll();
       this.zone1ArchUnlocked = true;
       this.zone2ArchUnlocked = true;
-      this.zone3Wave = 1;
-      this.spawnZone3Wave(1);
+      this.zone3Wave = this.completedEncounters.has('z3_swarm_trial')
+        ? 3
+        : this.completedEncounters.has('z3_ring_trial')
+          ? 2
+          : 1;
+      this.zone3ArchUnlocked = this.completedEncounters.has('z3_swarm_trial');
       this.pushCaption(
         'Archmage',
-        'Zone 3 Courtyard: Press E at the Summoning Shrine anytime, or clear Wave 1!',
+        this.zone3ArchUnlocked
+          ? 'Courtyard cleared! Tune your Swarm at the Shrine or head east to the Hydra Temple!'
+          : 'Zone 3 Garden Ruins: Tune your Swarm at the Shrine, or walk east to begin the Ring & Swarm Trials!',
         'info'
       );
     } else if (zoneId === 4) {
@@ -795,7 +1103,7 @@ export class GameEngine implements IGameEngine {
       this.hydra.reset();
       this.pushCaption(
         'Archmage',
-        'Zone 4 Boss: The Hydra! Let Scout spot the shadow, Critic pop Decoys, and Ward block its breath!',
+        'Zone 4 Boss: Approach the Hydra altar ahead to enter the final Tactical Battle!',
         'swarm'
       );
       this.sfx.speakHint('The Hydra awaits! Watch for the real head shadow and let your Swarm chain together!');
@@ -807,6 +1115,10 @@ export class GameEngine implements IGameEngine {
   }
 
   resetGame(sandbox = false): void {
+    this.mode = 'exploration';
+    this.battleArena.reset();
+    this.completedEncounters.clear();
+    this.encounterTriggerCooldown = 1.0;
     this.sandboxMode = sandbox;
     this.victoryOpen = false;
     this.victorySummary = null;
@@ -850,9 +1162,67 @@ export class GameEngine implements IGameEngine {
     this.jumpToZone(sandbox ? 3 : 1);
   }
 
+  private getNextDojoEncounterKind(): BattleEncounterKind | null {
+    if (!this.dojoTrained.scout_sprite) return 'z2_dojo_scout';
+    if (!this.dojoTrained.ward_golem) return 'z2_dojo_ward';
+    if (!this.dojoTrained.critic_wisp) return 'z2_dojo_critic';
+    return null;
+  }
+
+  private getNextZone3EncounterKind(): BattleEncounterKind | null {
+    if (!this.completedEncounters.has('z3_ring_trial')) return 'z3_ring_trial';
+    if (!this.completedEncounters.has('z3_swarm_trial')) return 'z3_swarm_trial';
+    return null;
+  }
+
+  private tryTriggerNearbyBattleInteract(): boolean {
+    if (this.mode !== 'exploration') return false;
+    const layout = ZONE_LAYOUTS[this.zoneId];
+
+    if (this.zoneId === 1 && layout.dummyPos && !this.completedEncounters.has('z1_tutorial')) {
+      const dist = Math.hypot(this.player.x - layout.dummyPos.x, this.player.y - layout.dummyPos.y);
+      if (dist < 135) {
+        this.startBattleEncounter('z1_tutorial');
+        return true;
+      }
+    }
+
+    if (this.zoneId === 2 && layout.dojoStations) {
+      const nextDojo = this.getNextDojoEncounterKind();
+      if (nextDojo) {
+        const st = layout.dojoStations;
+        const nearScout = Math.hypot(this.player.x - st.scoutDummy.x, this.player.y - st.scoutDummy.y) < 115;
+        const nearWard = Math.hypot(this.player.x - st.wardLauncher.x, this.player.y - st.wardLauncher.y) < 115;
+        const nearCritic = Math.hypot(this.player.x - st.criticPedestal.x, this.player.y - st.criticPedestal.y) < 115;
+        if (nearScout || nearWard || nearCritic) {
+          this.startBattleEncounter(nextDojo);
+          return true;
+        }
+      }
+    }
+
+    if (this.zoneId === 3) {
+      const nextZ3 = this.getNextZone3EncounterKind();
+      if (nextZ3 && this.player.x >= 690) {
+        this.startBattleEncounter(nextZ3);
+        return true;
+      }
+    }
+
+    if (this.zoneId === 4 && !this.completedEncounters.has('z4_hydra_boss') && this.player.x >= 460) {
+      this.startBattleEncounter('z4_hydra_boss');
+      return true;
+    }
+
+    return false;
+  }
+
   triggerInteract(): void {
+    if (this.mode !== 'exploration') return;
+
     const prompt = this.computeInteractPrompt();
     if (!prompt) {
+      if (this.tryTriggerNearbyBattleInteract()) return;
       // Allow pressing E anywhere in Zone 1 step 1 to strike the Fractured Spark
       if (this.zoneId === 1 && this.tutorialStep === 1 && !this.sparkShattered) {
         this.triggerHookSparkStrike();
@@ -861,7 +1231,11 @@ export class GameEngine implements IGameEngine {
     }
 
     if (prompt.kind === 'spark') {
-      this.triggerHookSparkStrike();
+      if (this.zoneId === 1 && !this.sparkShattered && this.tutorialStep === 1) {
+        this.triggerHookSparkStrike();
+      } else {
+        this.tryTriggerNearbyBattleInteract();
+      }
     } else if (prompt.kind === 'pedestal') {
       this.familiars.unlockFamiliar('scout_sprite');
       this.xp += 25;
@@ -893,12 +1267,6 @@ export class GameEngine implements IGameEngine {
     this.sfx.setMusicZone(this.zoneId, false);
     this.totalCasts += 1;
     this.lastCastOutcome = result.outcome;
-
-    // Zone 1 Step 1 Playable Hook: casting any spell seals the Fractured Spark!
-    if (this.zoneId === 1 && this.tutorialStep <= 1 && !this.sparkShattered) {
-      this.triggerHookSparkStrike();
-      return;
-    }
 
     // Record 4-Habit Mastery stats & detect missing habits for Rune pill shake
     const missing: HabitKey[] = [];
@@ -934,6 +1302,64 @@ export class GameEngine implements IGameEngine {
       habits: habitProbs,
       timestamp: Date.now(),
     });
+
+    // Tactical Battle Mode: delegate cast resolution directly to BattleArena
+    if (this.mode === 'battle') {
+      if (result.outcome === 'critical') {
+        this.criticalCasts += 1;
+        this.comboStreak += 1;
+      } else if (result.outcome === 'solid') {
+        this.solidCasts += 1;
+        this.comboStreak += 1;
+      } else {
+        this.miscasts += 1;
+        this.comboStreak = 0;
+      }
+      this.xp += result.xpReward;
+      this.battleArena.applyCastResult(transcript, result, this.familiars.config);
+      this.emitHudSnapshot();
+      return;
+    }
+
+    // Ignore casts mid-transition
+    if (this.mode !== 'exploration') {
+      return;
+    }
+
+    // Zone 1 Step 1 Playable Hook: casting any spell seals the Fractured Spark!
+    if (this.zoneId === 1 && this.tutorialStep <= 1 && !this.sparkShattered) {
+      this.triggerHookSparkStrike();
+      return;
+    }
+
+    // Exploration cast-to-engage: smoothly enter the Zone's tactical battle encounter
+    if (this.zoneId === 1 && !this.completedEncounters.has('z1_tutorial')) {
+      this.startBattleEncounter('z1_tutorial');
+      return;
+    }
+    if (
+      this.zoneId === 2 &&
+      !this.isAllDojoTrained() &&
+      !isRecommendedExplainRequest(transcript) &&
+      !/\b(recommend|recommended|explain|suggest|auto)\b/i.test(transcript)
+    ) {
+      const nextDojo = this.getNextDojoEncounterKind();
+      if (nextDojo) {
+        this.startBattleEncounter(nextDojo);
+        return;
+      }
+    }
+    if (this.zoneId === 3) {
+      const nextZ3 = this.getNextZone3EncounterKind();
+      if (nextZ3) {
+        this.startBattleEncounter(nextZ3);
+        return;
+      }
+    }
+    if (this.zoneId === 4 && !this.completedEncounters.has('z4_hydra_boss')) {
+      this.startBattleEncounter('z4_hydra_boss');
+      return;
+    }
 
     // Mana & XP
     this.mana = Math.max(0, Math.min(this.maxMana, this.mana + result.manaDelta));
@@ -1522,6 +1948,8 @@ export class GameEngine implements IGameEngine {
 
     if (isTyping) return;
 
+    if (this.mode !== 'exploration') return;
+
     const key = e.key.toLowerCase();
     this.keys.add(key);
 
@@ -1550,7 +1978,104 @@ export class GameEngine implements IGameEngine {
     this.effects.spawnHopSparkles(this.player.x, this.player.y);
   }
 
+  private checkExplorationEncounterTriggers(): void {
+    if (
+      this.mode !== 'exploration' ||
+      this.encounterTriggerCooldown > 0 ||
+      this.transition.active ||
+      this.paused ||
+      this.shrineOpen ||
+      this.victoryOpen
+    ) {
+      return;
+    }
+
+    const layout = ZONE_LAYOUTS[this.zoneId];
+
+    // Zone 1: Approaching Training Dummy launches Tactical Tutorial Battle
+    if (
+      this.zoneId === 1 &&
+      !this.completedEncounters.has('z1_tutorial') &&
+      layout.dummyPos &&
+      Math.hypot(this.player.x - layout.dummyPos.x, this.player.y - layout.dummyPos.y) < 110
+    ) {
+      this.startBattleEncounter('z1_tutorial');
+      return;
+    }
+
+    // Zone 2: Approaching active Dojo station launches Scout -> Ward -> Critic battles in sequence
+    if (this.zoneId === 2 && layout.dojoStations) {
+      const nextDojo = this.getNextDojoEncounterKind();
+      if (nextDojo) {
+        const stationPos =
+          nextDojo === 'z2_dojo_scout'
+            ? layout.dojoStations.scoutDummy
+            : nextDojo === 'z2_dojo_ward'
+              ? layout.dojoStations.wardLauncher
+              : layout.dojoStations.criticPedestal;
+        if (Math.hypot(this.player.x - stationPos.x, this.player.y - stationPos.y) < 88) {
+          this.startBattleEncounter(nextDojo);
+          return;
+        }
+      }
+    }
+
+    // Zone 3: Stepping into the eastern Garden Ruins courtyard triggers Ring Trial then Swarm Trial
+    if (this.zoneId === 3 && this.player.x >= 770) {
+      const nextZ3 = this.getNextZone3EncounterKind();
+      if (nextZ3) {
+        this.startBattleEncounter(nextZ3);
+        return;
+      }
+    }
+
+    // Zone 4: Approaching the Hydra altar triggers the Boss Battle
+    if (
+      this.zoneId === 4 &&
+      !this.completedEncounters.has('z4_hydra_boss') &&
+      (this.player.x >= 560 || Math.hypot(this.player.x - 860, this.player.y - 335) < 310)
+    ) {
+      this.startBattleEncounter('z4_hydra_boss');
+    }
+  }
+
   private update(realDt: number): void {
+    // Always advance screen iris transition on top of everything
+    this.transition.update(realDt);
+
+    if (this.encounterTriggerCooldown > 0) {
+      this.encounterTriggerCooldown = Math.max(0, this.encounterTriggerCooldown - realDt);
+    }
+
+    // Tactical Battle Mode: run BattleArena only (no exploration kiting, WASD, or focus drain)
+    if (this.mode === 'battle') {
+      const simActive = !this.paused && !this.shrineOpen && !this.victoryOpen;
+      if (simActive) {
+        this.elapsedTime += realDt;
+        this.battleArena.update(realDt, this.familiars.config);
+      }
+      this.player.focusBudgetPct = 1;
+      this.effects.update(simActive ? realDt : 0, realDt);
+      this.hudEmitAccum += realDt;
+      if (this.hudEmitAccum >= 0.1) {
+        this.hudEmitAccum = 0;
+        this.emitHudSnapshot();
+      }
+      return;
+    }
+
+    // Screen transition in/out: freeze exploration movement & focus drain cleanly
+    if (this.mode !== 'exploration') {
+      this.player.focusBudgetPct = 1;
+      this.effects.update(0, realDt);
+      this.hudEmitAccum += realDt;
+      if (this.hudEmitAccum >= 0.1) {
+        this.hudEmitAccum = 0;
+        this.emitHudSnapshot();
+      }
+      return;
+    }
+
     // Hit-stop freeze on Critical Clarity (60ms)
     if (this.effects.hitStopTimer > 0) {
       this.effects.hitStopTimer = Math.max(0, this.effects.hitStopTimer - realDt);
@@ -1650,6 +2175,9 @@ export class GameEngine implements IGameEngine {
       s1.y += (s0.y + 2 - this.player.facingY * 5 - s1.y) * Math.min(1, dt * 10);
     }
 
+    // Check proximity triggers for Tactical Battle encounters in exploration
+    this.checkExplorationEncounterTriggers();
+
     // Zone 1 Tutorial Step 0: Stepping into the glowing Astral Ring
     if (this.zoneId === 1 && this.tutorialStep === 0 && layout.tutorialCircle) {
       const dist = Math.hypot(
@@ -1738,8 +2266,8 @@ export class GameEngine implements IGameEngine {
       this.updateHazards(dt, layout);
     }
 
-    // Update Zone 4 Hallucination Hydra
-    if (this.zoneId === 4 && dt > 0) {
+    // Update Zone 4 Hallucination Hydra (only in exploration if boss already tamed; otherwise battleArena runs combat)
+    if (this.zoneId === 4 && dt > 0 && this.completedEncounters.has('z4_hydra_boss')) {
       this.hydra.update({
         dt,
         time: this.elapsedTime,
@@ -2036,6 +2564,23 @@ export class GameEngine implements IGameEngine {
 
   private render(): void {
     const ctx = this.ctx;
+
+    // Tactical Battle Screen (also keep rendering during fade-out until midpoint reset)
+    if (
+      this.mode === 'battle' ||
+      (this.mode === 'battle_transition_out' && this.battleArena.isActive())
+    ) {
+      this.battleArena.render(
+        ctx,
+        WORLD_WIDTH,
+        WORLD_HEIGHT,
+        this.elapsedTime,
+        this.getAvatarStyle()
+      );
+      this.transition.render(ctx, WORLD_WIDTH, WORLD_HEIGHT);
+      return;
+    }
+
     const layout = ZONE_LAYOUTS[this.zoneId];
     const cam = this.effects.getCameraOffset();
 
@@ -2240,13 +2785,59 @@ export class GameEngine implements IGameEngine {
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     }
+
+    // 11. Screen Transition Iris Overlay (always on top of everything)
+    this.transition.render(ctx, WORLD_WIDTH, WORLD_HEIGHT);
   }
 
   private computeInteractPrompt(): InteractPrompt | null {
+    if (this.mode !== 'exploration') return null;
     const layout = ZONE_LAYOUTS[this.zoneId];
 
     if (this.zoneId === 1 && !this.sparkShattered && this.tutorialStep === 1 && layout.sparkPos) {
       return { label: 'Press [E] to Strike Fractured Spark', kind: 'spark' };
+    }
+    if (
+      this.zoneId === 1 &&
+      !this.completedEncounters.has('z1_tutorial') &&
+      layout.dummyPos &&
+      Math.hypot(this.player.x - layout.dummyPos.x, this.player.y - layout.dummyPos.y) < 135
+    ) {
+      return { label: 'Press [E] to Start Apprentice Trial Battle', kind: 'spark' };
+    }
+    if (this.zoneId === 2 && layout.dojoStations) {
+      const nextDojo = this.getNextDojoEncounterKind();
+      if (nextDojo) {
+        const st = layout.dojoStations;
+        const label =
+          nextDojo === 'z2_dojo_scout'
+            ? 'Press [E] to Enter Scout Dojo Trial'
+            : nextDojo === 'z2_dojo_ward'
+              ? 'Press [E] to Enter Ward Dojo Trial'
+              : 'Press [E] to Enter Critic Dojo Trial';
+        const nearAny =
+          Math.hypot(this.player.x - st.scoutDummy.x, this.player.y - st.scoutDummy.y) < 115 ||
+          Math.hypot(this.player.x - st.wardLauncher.x, this.player.y - st.wardLauncher.y) < 115 ||
+          Math.hypot(this.player.x - st.criticPedestal.x, this.player.y - st.criticPedestal.y) < 115;
+        if (nearAny) {
+          return { label, kind: 'spark' };
+        }
+      }
+    }
+    if (this.zoneId === 3 && this.player.x >= 690) {
+      const nextZ3 = this.getNextZone3EncounterKind();
+      if (nextZ3) {
+        return {
+          label:
+            nextZ3 === 'z3_ring_trial'
+              ? 'Press [E] to Start Protection Ring Trial'
+              : 'Press [E] to Start Swarm Lab Trial',
+          kind: 'spark',
+        };
+      }
+    }
+    if (this.zoneId === 4 && !this.completedEncounters.has('z4_hydra_boss') && this.player.x >= 460) {
+      return { label: 'Press [E] to Challenge the Hallucination Hydra', kind: 'spark' };
     }
     if (layout.shrinePos) {
       if (Math.hypot(this.player.x - layout.shrinePos.x, this.player.y - layout.shrinePos.y) < 84) {
@@ -2354,6 +2945,93 @@ export class GameEngine implements IGameEngine {
 
   private getEncounterContext(): EncounterContext {
     const activeFamiliars = this.familiars.getActiveFamiliarIds();
+    if (this.mode === 'battle' && this.battleArena.isActive()) {
+      const battle = this.battleArena.getHudState();
+      switch (battle.encounterKind) {
+        case 'z1_tutorial':
+          return {
+            zoneId: 'zone1_observatory',
+            lessonId: 'battle_z1_tutorial',
+            targetName: 'Dummy',
+            targetWeakSpot: 'floor shadow',
+            hazards: ['Decoy', 'lanterns'],
+            activeFamiliars,
+            requiredHabits: ['clear_goal', 'context_pointing', 'verification'],
+          };
+        case 'z2_dojo_scout':
+          return {
+            zoneId: 'zone2_dojo',
+            lessonId: 'battle_z2_dojo_scout',
+            targetName: 'Imp',
+            targetWeakSpot: 'glowing core',
+            hazards: ['Decoy'],
+            activeFamiliars,
+            requiredHabits: ['clear_goal', 'context_pointing'],
+          };
+        case 'z2_dojo_ward':
+          return {
+            zoneId: 'zone2_dojo',
+            lessonId: 'battle_z2_dojo_ward',
+            targetName: 'Launcher',
+            targetWeakSpot: 'around me',
+            hazards: ['bubbles', 'myself'],
+            activeFamiliars,
+            requiredHabits: ['clear_goal', 'constraints_guardrails'],
+          };
+        case 'z2_dojo_critic':
+          return {
+            zoneId: 'zone2_dojo',
+            lessonId: 'battle_z2_dojo_critic',
+            targetName: 'Decoy',
+            targetWeakSpot: 'floor shadow',
+            hazards: ['Decoy'],
+            activeFamiliars,
+            requiredHabits: ['clear_goal', 'verification'],
+          };
+        case 'z3_ring_trial':
+          return {
+            zoneId: 'zone3_courtyard',
+            lessonId: 'battle_z3_ring_trial',
+            targetName: 'Volley Imp',
+            targetWeakSpot: 'around me',
+            hazards: ['mud bubbles', 'myself'],
+            activeFamiliars,
+            requiredHabits: ['clear_goal', 'constraints_guardrails'],
+          };
+        case 'z3_swarm_trial':
+          return {
+            zoneId: 'zone3_courtyard',
+            lessonId: 'battle_z3_swarm_trial',
+            targetName: 'Imp',
+            targetWeakSpot: 'floor shadow',
+            hazards: ['Crystal Lantern', 'Decoy'],
+            activeFamiliars,
+            requiredHabits: [
+              'clear_goal',
+              'context_pointing',
+              'constraints_guardrails',
+              'verification',
+            ],
+          };
+        case 'z4_hydra_boss': {
+          const realHead = this.hydra.getRealHead();
+          return {
+            zoneId: 'zone4_hydra',
+            lessonId: 'battle_z4_hydra_boss',
+            targetName: 'Hydra',
+            targetWeakSpot: `${realHead.weaknessElement} collar rune`,
+            hazards: ['Decoy', 'glitter breath'],
+            activeFamiliars,
+            requiredHabits: [
+              'clear_goal',
+              'context_pointing',
+              'constraints_guardrails',
+              'verification',
+            ],
+          };
+        }
+      }
+    }
     if (this.zoneId === 1) {
       if (this.tutorialStep === 4) {
         return {
@@ -2494,6 +3172,8 @@ export class GameEngine implements IGameEngine {
       sandboxMode: this.sandboxMode,
       lastCastOutcome: this.lastCastOutcome,
       lastMissingHabits: this.lastMissingHabits,
+      mode: this.mode,
+      battle: this.mode === 'battle' ? this.battleArena.getHudState() : null,
     };
   }
 

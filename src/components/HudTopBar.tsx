@@ -7,9 +7,14 @@ import {
   Music,
   HelpCircle,
   Crown,
+  Sliders,
 } from "lucide-react";
 
-import type { ZoneId } from "../game/types";
+import type {
+  BattleHudState,
+  BattlePhase,
+  ZoneId,
+} from "../game/types";
 import type { SpiritAnimal } from "../hooks/useSettings";
 
 const ANIMAL_EMOJI: Record<SpiritAnimal, string> = {
@@ -40,17 +45,84 @@ export interface HudTopBarProps {
   xpToNext: number;
   zoneId: ZoneId;
   boss: BossHudInfo | null;
+  battle?: BattleHudState | null;
   engineMode: "live" | "simulator";
   muted: boolean;
   musicEnabled: boolean;
   avatarDataUrl?: string | null;
   spiritAnimal?: SpiritAnimal;
   onOpenAvatarCreator?: () => void;
+  onOpenShrine?: () => void;
   onJumpZone: (zoneId: ZoneId) => void;
   onToggleMusic: () => void;
   onToggleMute: () => void;
   onOpenStoryGuide: () => void;
   onOpenSettings: () => void;
+}
+
+function getShortBattleTitle(title: string): string {
+  const head = title.split(/[—–-]/)[0]?.trim();
+  return head || title;
+}
+
+function getBattlePhaseMeta(phase: BattlePhase): {
+  label: string;
+  dotColor: string;
+  textColor: string;
+  border: string;
+} {
+  switch (phase) {
+    case "PLAYER_COMMAND":
+      return {
+        label: "Your Turn",
+        dotColor: "#3BB27A",
+        textColor: "#B9F0D3",
+        border: "rgba(59, 178, 122, 0.55)",
+      };
+    case "SWARM_PREP":
+      return {
+        label: "Swarm Acting...",
+        dotColor: "#4BA3D9",
+        textColor: "#CBE8FA",
+        border: "rgba(75, 163, 217, 0.55)",
+      };
+    case "PLAYER_CAST":
+      return {
+        label: "Casting...",
+        dotColor: "#E5A935",
+        textColor: "#FBE6A2",
+        border: "rgba(229, 169, 53, 0.55)",
+      };
+    case "ENEMY_TURN":
+      return {
+        label: "Foe Turn",
+        dotColor: "#D96B8A",
+        textColor: "#FAD0DC",
+        border: "rgba(217, 107, 138, 0.55)",
+      };
+    case "VICTORY":
+      return {
+        label: "Victory!",
+        dotColor: "#F5C542",
+        textColor: "#FEF3C7",
+        border: "rgba(245, 197, 66, 0.65)",
+      };
+    case "REWIND":
+      return {
+        label: "Rewind",
+        dotColor: "#C084FC",
+        textColor: "#E9D5FF",
+        border: "rgba(192, 132, 252, 0.55)",
+      };
+    case "INTRO":
+    default:
+      return {
+        label: "Battle Start",
+        dotColor: "#C8A252",
+        textColor: "#FBE6A2",
+        border: "rgba(200, 162, 82, 0.5)",
+      };
+  }
 }
 
 const ZONES: Array<{
@@ -74,12 +146,14 @@ export function HudTopBar({
   xpToNext,
   zoneId,
   boss,
+  battle,
   engineMode,
   muted,
   musicEnabled,
   avatarDataUrl,
   spiritAnimal = "owl",
   onOpenAvatarCreator,
+  onOpenShrine,
   onJumpZone,
   onToggleMusic,
   onToggleMute,
@@ -88,6 +162,16 @@ export function HudTopBar({
 }: HudTopBarProps) {
   const manaPct = Math.max(0, Math.min(100, (mana / Math.max(1, maxMana)) * 100));
   const xpPct = Math.max(0, Math.min(100, (xp / Math.max(1, xpToNext)) * 100));
+  const battleActive = Boolean(battle?.active);
+  const phaseMeta = battleActive && battle ? getBattlePhaseMeta(battle.phase) : null;
+  const showHeaderShrineBtn =
+    battleActive &&
+    battle &&
+    Boolean(onOpenShrine) &&
+    (battle.encounterKind === "z3_swarm_trial" ||
+      battle.encounterKind === "z2_dojo_scout" ||
+      battle.encounterKind === "z2_dojo_ward" ||
+      battle.encounterKind === "z2_dojo_critic");
 
   return (
     <>
@@ -233,8 +317,110 @@ export function HudTopBar({
         </div>
       </header>
 
-      {/* Boss Resolve Bar docked cleanly below the 40px top bar */}
-      {boss && (
+      {/* Ultra-Minimal Single-Line Battle Pill (keeps painted sky 85%+ open) */}
+      {battleActive && battle && phaseMeta && (
+        <div
+          role="region"
+          aria-label={`Tactical Battle: ${battle.title}`}
+          style={{
+            position: "fixed",
+            top: 54,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 23,
+            height: 28,
+            padding: "4px 14px",
+            borderRadius: "var(--radius-pill)",
+            background: "rgba(18, 28, 22, 0.78)",
+            border: `1px solid ${phaseMeta.border}`,
+            backdropFilter: "blur(8px)",
+            WebkitBackdropFilter: "blur(8px)",
+            boxShadow: "0 4px 14px rgba(10, 16, 12, 0.35)",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 8,
+            fontSize: 12,
+            fontWeight: 600,
+            color: "var(--text-primary)",
+            whiteSpace: "nowrap",
+            pointerEvents: "auto",
+          }}
+        >
+          <span
+            style={{
+              fontFamily: "var(--font-display)",
+              fontWeight: 700,
+              letterSpacing: "0.02em",
+            }}
+          >
+            {getShortBattleTitle(battle.title)}
+          </span>
+          <span style={{ color: "var(--text-muted)" }} aria-hidden="true">
+            ·
+          </span>
+          <span style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--text-secondary)" }}>
+            Round {battle.round}
+          </span>
+          <span style={{ color: "var(--text-muted)" }} aria-hidden="true">
+            ·
+          </span>
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              color: phaseMeta.textColor,
+              fontWeight: 700,
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: "50%",
+                background: phaseMeta.dotColor,
+                boxShadow: `0 0 6px ${phaseMeta.dotColor}`,
+              }}
+            />
+            <span>{phaseMeta.label}</span>
+          </span>
+
+          {showHeaderShrineBtn && (
+            <>
+              <span style={{ color: "var(--text-muted)" }} aria-hidden="true">
+                ·
+              </span>
+              <button
+                type="button"
+                onClick={onOpenShrine}
+                title="Open Summoning Shrine to tweak your familiar swarm"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  height: 20,
+                  padding: "0 8px",
+                  borderRadius: "var(--radius-pill)",
+                  background: "var(--rune-verification-bg)",
+                  border: "1px solid var(--rune-verification)",
+                  color: "var(--rune-verification-glow)",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <Sliders size={11} aria-hidden="true" />
+                <span>Swarm</span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Boss Resolve Bar docked cleanly below the 40px top bar (exploration only) */}
+      {!battleActive && boss && (
         <div className="gg-panel gg-boss-bar" aria-label={`${boss.name} Resolve`}>
           <div className="gg-boss-header">
             <span className="gg-boss-name">
