@@ -1,5 +1,5 @@
 /**
- * Genie Grimoire Express server (Node 22 ESM).
+ * Spellweaver Express server (Node 22 ESM).
  * Serves `/api/*` and, in production, the static Vite `dist/` bundle.
  */
 

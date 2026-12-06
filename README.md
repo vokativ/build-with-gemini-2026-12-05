@@ -1,11 +1,11 @@
-# Genie Grimoire
+# Spellweaver
 
 **Teach AI principles that last, not buttons that expire.**
 
-Genie Grimoire is a calm, 20-minute browser RPG inspired by *Zelda*, *Heroes of Might and Magic*, and *Slay the Spire*. Players speak or type plain-English spells in turn-based tactical battles—building four universal AI habits and multi-agent teamwork skills that transfer directly to Gemini, Copilot, ChatGPT, Claude, or any future tool.
+Spellweaver is a calm, 20-minute browser RPG inspired by *Zelda*, *Heroes of Might and Magic*, and *Slay the Spire*. Players speak or type plain-English spells in turn-based tactical battles—building four universal AI habits and multi-agent teamwork skills that transfer directly to Gemini, Copilot, ChatGPT, Claude, or any future tool.
 
 > **Live Demo:** [https://genie-grimoire-427879760293.asia-southeast1.run.app](https://genie-grimoire-427879760293.asia-southeast1.run.app)  
-> **Documentation Site (GitHub Pages):** [https://vokativ.github.io/build-with-gemini-2026-12-05/](https://vokativ.github.io/build-with-gemini-2026-12-05/)
+> **Documentation Site (GitHub Pages):** [https://vokativ.github.io/spellweaver/](https://vokativ.github.io/spellweaver/)
 
 ![Stage 1 Observatory Meadow tactical battle with real Straw Dummy, shadowless Mirage Dummy, near-hero tip, and 2-row command dock](docs/screenshots/battle-tutorial.png)
 
@@ -54,7 +54,7 @@ Human memory locks onto space and immediate consequence far faster than bullet p
 
 ## Principles Over Tools
 
-Software menus change every quarter. Good AI habits last for years. Every spell in Genie Grimoire practices four universal rules:
+Software menus change every quarter. Good AI habits last for years. Every spell in Spellweaver practices four universal rules:
 
 1. **Clear Goal** — State the exact outcome you want instead of leaving the AI to guess.
 2. **Context Pointing** — Point to what is actually in front of you (the real target, the right constraint).
@@ -67,7 +67,7 @@ In Stages 2–4, players stop asking one AI to do everything. They orchestrate t
 
 ## Under the Hood: Elements of the Game Code
 
-Genie Grimoire is a clean, modular TypeScript + React + Express app with no heavy 3D engine and no database:
+Spellweaver is a clean, modular TypeScript + React + Express app with no heavy 3D engine and no database:
 
 ```text
 ├── src/game/
@@ -99,8 +99,8 @@ Genie Grimoire is a clean, modular TypeScript + React + Express app with no heav
 **Requires:** Node.js 20+ and any modern browser (Chrome/Edge for voice casting; all browsers work in Silent Keyboard Mode).
 
 ```bash
-git clone https://github.com/vokativ/build-with-gemini-2026-12-05.git
-cd build-with-gemini-2026-12-05
+git clone https://github.com/vokativ/spellweaver.git
+cd spellweaver
 npm install
 npm run dev
 ```

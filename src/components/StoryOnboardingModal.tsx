@@ -229,7 +229,7 @@ export function StoryOnboardingModal({
               <span className="gg-chronicle-eyebrow">
                 <ScrollText size={13} aria-hidden="true" />
                 {isChapter1
-                  ? "CHRONICLE I · GENIE GRIMOIRE"
+                  ? "CHRONICLE I · SPELLWEAVER"
                   : "CHRONICLE II · FAMILIAR DOJO"}
               </span>
               <h2 id="gg-story-title" className="gg-chronicle-title">

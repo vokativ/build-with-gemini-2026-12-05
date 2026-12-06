@@ -557,7 +557,7 @@ export default function App() {
       <canvas
         ref={canvasRef}
         className="gg-canvas"
-        aria-label="Genie Grimoire magical arena canvas"
+        aria-label="Spellweaver magical arena canvas"
       />
 
       {/* Arcane Focus Edge Vignette (exploration only — no bullet-time in tactical battle) */}

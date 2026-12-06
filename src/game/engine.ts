@@ -1,4 +1,4 @@
-// Genie Grimoire — Main 60fps HTML5 2D Canvas GameEngine
+// Spellweaver — Main 60fps HTML5 2D Canvas GameEngine
 // Owns simulation, physics, input, Zone 1 Hook/Tutorial, Zone 2 Familiar Dojo,
 // Zone 3 Courtyard Waves, Zone 4 Hallucination Hydra, Generous Dynamic Bullet Time,
 // Live Rune Lock Juice, Japanese Arcade Splashes, and throttled (~10Hz) HudSnapshot emission.

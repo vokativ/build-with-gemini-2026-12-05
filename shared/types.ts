@@ -1,5 +1,5 @@
 /**
- * Shared TypeScript interfaces for Genie Grimoire frontend & API contracts.
+ * Shared TypeScript interfaces for Spellweaver frontend & API contracts.
  */
 
 export type HabitKey =

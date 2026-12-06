@@ -272,7 +272,7 @@ export function VictoryModal({
       // Header Eyebrow
       ctx.fillStyle = "#FDE68A";
       ctx.font = "700 14px Georgia, serif";
-      ctx.fillText("✦  GENIE GRIMOIRE  ·  SPELLWEAVER MASTERY BADGE  ✦", 52, 64);
+      ctx.fillText("✦  SPELLWEAVER  ·  AI MASTERY BADGE  ✦", 52, 64);
 
       // Circular Wizard Avatar or Spirit Animal Crest (left column)
       const cx = 165;
@@ -394,7 +394,7 @@ export function VictoryModal({
       });
 
       const link = document.createElement("a");
-      link.download = "genie-grimoire-badge.png";
+      link.download = "spellweaver-badge.png";
       link.href = canvas.toDataURL("image/png");
       link.click();
     } finally {
